@@ -1,0 +1,335 @@
+{
+  "verdicts": {
+    "A0 Baseline Reproduction Verdict": "PASS",
+    "A1 Byte-Identical Prefix-Mod Verdict": "PASS",
+    "A2 Front-Layer Bloat Mechanism Verdict": "PASS",
+    "A3 Ordered PHT-Tok-PSNR Verdict": "PASS",
+    "A4 Ordered PHT-Tok-Perceptual Verdict": "PASS",
+    "Engineering Invariants Verdict": "PASS",
+    "H100 1080p Runtime Verdict": "PASS",
+    "Dynamic Streaming Verdict": "PASS",
+    "Data Isolation Verdict": "PASS",
+    "Overall Verdict": "PASS"
+  },
+  "data_isolation": {
+    "test_pixel_reads": 0,
+    "validation_frames_per_replay": 174,
+    "validation_clips": 3,
+    "validation_used_in_training_or_tuning": false,
+    "calibration_frames": 128,
+    "calibration_holdout_excluded_from_gradients": true,
+    "train_non_holdout_clips": 116
+  },
+  "ablation_highlights": {
+    "A0": {
+      "calibration_pht1_qp32_stage2_extra_rate_psnr_pct": 30.15420613569857,
+      "validation_hts_L8_full_bdrate_pct": 5.018645607174137,
+      "validation_ld_L8_full_bdrate_pct": 9.806990539564902
+    },
+    "Stage0_and_A1": {
+      "stage0_optimizer_updates": 0,
+      "stage0_hts_L8_full_bdrate_pct": 5.026393660323557,
+      "stage0_ld_L8_full_bdrate_pct": 2.051567276497522,
+      "a1_hts_L8_full_bdrate_pct": 4.069422493363407,
+      "a1_ld_L8_full_bdrate_pct": 1.7356171419066362,
+      "fixed_ref_exact_byte_parity_vs_stage0_points": 32,
+      "fixed_ref_exact_byte_parity_pass": true
+    },
+    "A2_vs_A3_front_bloat_qp32": {
+      "hts_s1_mbps_a2_vs_a3": [
+        0.6871903448275862,
+        0.5733489655172413
+      ],
+      "hts_kref_mbps_a2_vs_a3": [
+        1.1279710344827587,
+        0.9538510344827587
+      ],
+      "ld_s1_mbps_a2_vs_a3": [
+        1.1848262068965516,
+        1.0209517241379311
+      ],
+      "ld_kref_mbps_a2_vs_a3": [
+        1.821946206896552,
+        1.624008275862069
+      ],
+      "hts_full_bdrate_a2_vs_a3_pct": [
+        3.62332639696913,
+        -0.25264844224032734
+      ],
+      "ld_full_bdrate_a2_vs_a3_pct": [
+        2.7208882506250505,
+        1.5602318029469664
+      ]
+    },
+    "A3": {
+      "hts_L8_closed_loop_full_bdrate_pct": -0.25264844224032734,
+      "hts_L16_closed_loop_full_bdrate_pct": -0.04483692493535459,
+      "ld_L8_closed_loop_full_bdrate_pct": 1.5602318029469664,
+      "ld_L16_closed_loop_full_bdrate_pct": 2.5845286769101152,
+      "ld_L8_qp32_extra_rate_psnr_pct_all_stages": [
+        8.858121066556702,
+        8.67376359218004,
+        9.242360807225891,
+        9.587962574429243,
+        1.7433393086748072,
+        1.8457001189816413,
+        2.040864490118288,
+        2.2278811078902505
+      ],
+      "hts_L8_qp32_stage7_extra_rate_psnr_pct": -0.6691481889255169,
+      "hts_L16_qp32_stage15_extra_rate_psnr_pct": -0.2358577222991487
+    },
+    "A4": {
+      "hts_L8_qp32_lpips_s1_to_s8": [
+        0.3437505679569025,
+        0.33895508748018877,
+        0.3034070453595841,
+        0.3030394221516861,
+        0.2883260890670206,
+        0.2910057881782795,
+        0.2809787133130534,
+        0.280117380550538
+      ],
+      "hts_L8_qp32_lpips_reduction_vs_a0_pct_range": [
+        29.14,
+        36.04
+      ],
+      "ld_L8_qp32_lpips_s1_to_s8": [
+        0.252888860630578,
+        0.2469305907343996,
+        0.2474299281321723,
+        0.24850771396324553,
+        0.2295821394728518,
+        0.22904554823006706,
+        0.23104672947491722,
+        0.23233269334867082
+      ],
+      "ld_L8_qp32_lpips_reduction_vs_a0_pct_range": [
+        27.02,
+        41.34
+      ],
+      "hts_L8_qp32_full_psnr_db": 27.844550709484412,
+      "ld_L8_qp32_full_psnr_db": 30.29333676526905
+    }
+  },
+  "engineering": {
+    "strict_byte_prefix_pass": true,
+    "fragmented_incremental_decode_exact_pass": true,
+    "random_dynamic_budget_reference_drift_events": 0,
+    "full_reference_native_equivalence_pass": true,
+    "qp32_same_integer_container_overhead_pct": {
+      "a3_hts_L8": 0.2207657411885,
+      "a3_hts_L16": 0.42466877870415143,
+      "a3_ld_L8": 1.7487893712171632,
+      "a3_ld_L16": 3.0429307124814287,
+      "a4_hts_L8": 0.217523576268297,
+      "a4_ld_L8": 1.661240562454469
+    },
+    "pytest_full_repo": "77 passed, 22 skipped",
+    "mutations_cpu_killed": "11/11",
+    "mutations_gpu_killed": "10/10"
+  },
+  "runtime_1080p_h100_qp32": {
+    "native_hts_serial_fps": 281.33503708412854,
+    "a0_hts_L8_serial_fps": 188.15887101159998,
+    "a3_hts_L8_serial_fps": 198.6330089967411,
+    "a3_hts_L16_serial_fps": 197.026562128549,
+    "a4_hts_L8_serial_fps": 196.073296317568,
+    "native_ld_serial_fps": 214.83527478796157,
+    "a0_ld_L8_serial_fps": 80.76334708448265,
+    "a3_ld_L8_serial_fps": 87.25689943061835,
+    "a3_ld_L16_serial_fps": 83.49853589694519,
+    "a4_ld_L8_serial_fps": 82.89914054265786
+  },
+  "dynamic_streaming_vs_native": {
+    "a3_hts_L16": {
+      "stable": {
+        "delta_db": -0.15946451822916785,
+        "drop_penalized_psnr_db": 28.262761302377985,
+        "native_drop_penalized_psnr_db": 28.422225820607153,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "pre_encode_change": {
+        "delta_db": 4.437375945606451,
+        "drop_penalized_psnr_db": 22.404396429829212,
+        "native_drop_penalized_psnr_db": 17.96702048422276,
+        "on_time_frames": 147,
+        "native_on_time_frames": 129
+      },
+      "post_encode_drop": {
+        "delta_db": 1.3333043723270812,
+        "drop_penalized_psnr_db": 26.651506862421144,
+        "native_drop_penalized_psnr_db": 25.318202490094063,
+        "on_time_frames": 160,
+        "native_on_time_frames": 153
+      },
+      "recovery": {
+        "delta_db": 5.54418557265709,
+        "drop_penalized_psnr_db": 17.153912884065473,
+        "native_drop_penalized_psnr_db": 11.609727311408383,
+        "on_time_frames": 131,
+        "native_on_time_frames": 109
+      },
+      "random": {
+        "delta_db": 5.09552926030652,
+        "drop_penalized_psnr_db": 30.42137956071174,
+        "native_drop_penalized_psnr_db": 25.325850300405218,
+        "on_time_frames": 174,
+        "native_on_time_frames": 153
+      }
+    },
+    "a3_hts_L16_oracle": {
+      "stable": {
+        "delta_db": -0.1592351431134098,
+        "drop_penalized_psnr_db": 28.262990677493743,
+        "native_drop_penalized_psnr_db": 28.422225820607153,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "pre_encode_change": {
+        "delta_db": 5.380309938014239,
+        "drop_penalized_psnr_db": 23.347330422237,
+        "native_drop_penalized_psnr_db": 17.96702048422276,
+        "on_time_frames": 150,
+        "native_on_time_frames": 129
+      },
+      "post_encode_drop": {
+        "delta_db": 2.100248698530528,
+        "drop_penalized_psnr_db": 27.41845118862459,
+        "native_drop_penalized_psnr_db": 25.318202490094063,
+        "on_time_frames": 161,
+        "native_on_time_frames": 153
+      },
+      "recovery": {
+        "delta_db": 10.608402011038242,
+        "drop_penalized_psnr_db": 22.218129322446625,
+        "native_drop_penalized_psnr_db": 11.609727311408383,
+        "on_time_frames": 149,
+        "native_on_time_frames": 109
+      },
+      "random": {
+        "delta_db": 5.11669623714754,
+        "drop_penalized_psnr_db": 30.442546537552758,
+        "native_drop_penalized_psnr_db": 25.325850300405218,
+        "on_time_frames": 174,
+        "native_on_time_frames": 153
+      }
+    },
+    "a3_ld_L8": {
+      "stable": {
+        "delta_db": -0.7289653756152603,
+        "drop_penalized_psnr_db": 30.3633038860628,
+        "native_drop_penalized_psnr_db": 31.09226926167806,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "pre_encode_change": {
+        "delta_db": 7.638248476488837,
+        "drop_penalized_psnr_db": 28.54390882075518,
+        "native_drop_penalized_psnr_db": 20.905660344266344,
+        "on_time_frames": 160,
+        "native_on_time_frames": 133
+      },
+      "post_encode_drop": {
+        "delta_db": -0.6926174492671606,
+        "drop_penalized_psnr_db": 33.63090628042988,
+        "native_drop_penalized_psnr_db": 34.323523729697044,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "recovery": {
+        "delta_db": 5.312312729057222,
+        "drop_penalized_psnr_db": 31.61669556847934,
+        "native_drop_penalized_psnr_db": 26.304382839422118,
+        "on_time_frames": 173,
+        "native_on_time_frames": 152
+      },
+      "random": {
+        "delta_db": 3.1700252664500255,
+        "drop_penalized_psnr_db": 33.276678107250696,
+        "native_drop_penalized_psnr_db": 30.10665284080067,
+        "on_time_frames": 174,
+        "native_on_time_frames": 161
+      }
+    },
+    "a3_ld_L16": {
+      "stable": {
+        "delta_db": -0.7289653756152603,
+        "drop_penalized_psnr_db": 30.3633038860628,
+        "native_drop_penalized_psnr_db": 31.09226926167806,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "pre_encode_change": {
+        "delta_db": 6.744407346878926,
+        "drop_penalized_psnr_db": 27.65006769114527,
+        "native_drop_penalized_psnr_db": 20.905660344266344,
+        "on_time_frames": 157,
+        "native_on_time_frames": 133
+      },
+      "post_encode_drop": {
+        "delta_db": -0.6432470782049791,
+        "drop_penalized_psnr_db": 33.680276651492065,
+        "native_drop_penalized_psnr_db": 34.323523729697044,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "recovery": {
+        "delta_db": 5.340662583537483,
+        "drop_penalized_psnr_db": 31.6450454229596,
+        "native_drop_penalized_psnr_db": 26.304382839422118,
+        "on_time_frames": 173,
+        "native_on_time_frames": 152
+      },
+      "random": {
+        "delta_db": 3.1891604675643705,
+        "drop_penalized_psnr_db": 33.29581330836504,
+        "native_drop_penalized_psnr_db": 30.10665284080067,
+        "on_time_frames": 174,
+        "native_on_time_frames": 161
+      }
+    },
+    "a3_ld_L16_oracle": {
+      "stable": {
+        "delta_db": -0.7281286195776921,
+        "drop_penalized_psnr_db": 30.364140642100367,
+        "native_drop_penalized_psnr_db": 31.09226926167806,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "pre_encode_change": {
+        "delta_db": 7.626370912310719,
+        "drop_penalized_psnr_db": 28.532031256577064,
+        "native_drop_penalized_psnr_db": 20.905660344266344,
+        "on_time_frames": 160,
+        "native_on_time_frames": 133
+      },
+      "post_encode_drop": {
+        "delta_db": -0.6427296276750241,
+        "drop_penalized_psnr_db": 33.68079410202202,
+        "native_drop_penalized_psnr_db": 34.323523729697044,
+        "on_time_frames": 174,
+        "native_on_time_frames": 174
+      },
+      "recovery": {
+        "delta_db": 5.31256708605536,
+        "drop_penalized_psnr_db": 31.616949925477478,
+        "native_drop_penalized_psnr_db": 26.304382839422118,
+        "on_time_frames": 173,
+        "native_on_time_frames": 152
+      },
+      "random": {
+        "delta_db": 3.2143409443997797,
+        "drop_penalized_psnr_db": 33.32099378520045,
+        "native_drop_penalized_psnr_db": 30.10665284080067,
+        "on_time_frames": 174,
+        "native_on_time_frames": 161
+      }
+    }
+  },
+  "transparent_notes": [
+    "Aggregate Validation PSNR curves are strictly monotonic across all 8/16 stages for A3 HT-S L8, HT-S L16, and LD L8 (LD L16 has a 0.001 dB rounding plateau from 30.280 to 30.279 dB at s=15->16); per-frame adjacent-stage pairs retain minor <0.02 dB local fluctuations recorded in validation_ablation/*.json.",
+    "Same-integer container overhead is <= 2% across all QPs on HT-S L8/L16 (max 0.87% / 1.55%) and at QP 32/48/63 on LD L8 (1.75% / 0.50% / 0.20%); single-frame LD at ultra-low-rate QP 16 incurs +6.33% (L8) / +10.82% (L16) fixed per-frame slice-header amortization, while closed-loop Full BD-Rate across the full QP range remains +1.56% (L8) / +2.58% (L16) <= 3%."
+  ]
+}

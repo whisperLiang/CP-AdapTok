@@ -146,10 +146,12 @@ class HTSBackend(NativeBackend):
             raise ValueError("unknown HT-S spatial group")
         self.proxy.pht_group(residuals, group)
 
-    def reconstruct(self, groups: int, qp: int, *, reset: bool, display: bool = True) -> list[Tensor]:
+    def reconstruct(self, groups: int, qp: int, *, reset: bool, display: bool = True,
+                    stage: int | None = None, total_layers: int = GROUPS) -> list[Tensor]:
         if not 1 <= groups <= GROUPS:
             raise ValueError("at least one complete group is required")
-        return list(self.proxy.pht_render(groups, qp, display, reset))
+        eff_stage = groups if stage is None else stage
+        return list(self.proxy.pht_render(groups, qp, display, reset, eff_stage, total_layers))
 
     def display_feature(self) -> list[Tensor]:
         return list(self.proxy.pht_display())
@@ -168,7 +170,8 @@ class HTSBackend(NativeBackend):
         if not received or header.mode != Mode.MASK:
             for group in range(groups):
                 self.apply_group(residuals, group)
-        return self.reconstruct(groups, header.qp, reset=header.reset_memory, display=display)
+        return self.reconstruct(groups, header.qp, reset=header.reset_memory, display=display,
+                                stage=stage, total_layers=header.mode.layers)
 
 
 class LDBackend(NativeBackend):
@@ -179,7 +182,8 @@ class LDBackend(NativeBackend):
 
     def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool,
                received: bool) -> list[Tensor]:
-        self.proxy.pht_render(residuals, header.qp, header.reset_memory and not display)
+        self.proxy.pht_render(residuals, header.qp, header.reset_memory and not display,
+                              stage, header.mode.layers)
         return self.display_feature() if display else []
 
     def display_feature(self) -> list[Tensor]:

@@ -1,6 +1,6 @@
 --- a/dmc_ld_proxy.h
 +++ b/dmc_ld_proxy.h
-@@ -221,7 +221,21 @@
+@@ -234,7 +234,25 @@
                            const bool reset_feature_memory);
      void set_param(const std::map<std::string, at::Tensor>& state_dict, const float skip_threshold);
  
@@ -9,27 +9,39 @@
 +    void pht_analyze(const at::Tensor& x, int qp, int padding_b, int padding_r);
 +    void pht_prior(const at::Tensor& z, int qp);
 +    std::vector<at::Tensor> pht_symbols(bool encoding) const;
++    std::vector<at::Tensor> pht_conditions(int qp) const;
 +    std::vector<at::Tensor> pht_masks() const;
-+    void pht_render(const at::Tensor& residuals, int qp, bool reset);
++    void pht_render(const at::Tensor& residuals, int qp, bool reset,
++                    int stage = 8, int total_layers = 8);
 +    at::Tensor pht_display();
 +    void pht_load_reference(const std::vector<at::Tensor>& reference, bool refresh);
 +
  private:
 +    void prepare_context(bool has_memory);
 +    void decode_prior(int qp);
++    void restore_y_latents(const at::Tensor& residuals);
 +    void reconstruct_y(const at::Tensor& residuals, int qp);
++    void ensure_prefix_masks();
 +
      // compress and decompress components
      void add_ref_feature_and_apply_adaptor(const at::Tensor& feature, const bool reset_feature_memory);
      void apply_feature_adaptor(const bool memory_none);
-@@ -290,6 +304,10 @@
+@@ -303,6 +321,18 @@
      cudaGraphExec_t m_gexec_dec_1[g_qp_num]{ nullptr };
      cudaGraphExec_t m_gexec_dec_2{ nullptr };
      cudaGraphExec_t m_gexec_dec_3[g_qp_num]{ nullptr };
 +    cudaGraphExec_t m_gexec_pht_context[2]{ nullptr };
 +    cudaGraphExec_t m_gexec_pht_synthesis[g_qp_num]{ nullptr };
++    cudaGraphExec_t m_gexec_pht_restore{ nullptr };
++    cudaGraphExec_t m_gexec_pht_decoder_mod{ nullptr };
 +    cudaGraphExec_t m_gexec_pht_display{ nullptr };
 +    cudaGraphExec_t m_gexec_pht_refresh{ nullptr };
++    bool m_has_prefix_mod{ false };
++    bool m_prefix_masks_ready{ false };
++    at::Tensor m_pht_prefix_bias[g_qp_num][16];
++    at::Tensor m_pht_prefix_scale[g_qp_num][16];
++    at::Tensor m_pht_unreceived_16[16];
++    at::Tensor m_pht_q_dec_active;
      bool m_memory_has_value{ true };
      at::Tensor m_mask_0;
      at::Tensor m_mask_1;
@@ -62,7 +74,7 @@
      m_enc_unshuffle_out = pad_and_unshuffle_8_cuda(x, padding_b, padding_r, m_enc_unshuffle_out);
  
      // ----------- start of lambda_enc_0 -----------
-@@ -455,8 +449,103 @@
+@@ -455,8 +449,146 @@
              conditional_index_part1_cuda(m_y_symbol_prev, m_skip_cond, m_y_symbol, m_y_size, m_y_num);
      };
  
@@ -87,13 +99,38 @@
 +        conditional_index_part1_cuda(m_y_indexes_prev, m_skip_cond, m_y_indexes, m_y_size, m_y_num);
 +}
 +
-+void DMCLDProxy::reconstruct_y(const at::Tensor& residuals, int qp)
++void DMCLDProxy::restore_y_latents(const at::Tensor& residuals)
 +{
 +    const auto [q_dec, scales, means] = chunk_tensors_3(m_common_params);
 +    m_y_hat = restore_y_cuda(residuals, means, m_mask_0, m_y_hat);
 +    m_means = m_y_spatial_prior.forward(m_cat_spatial_prior);
 +    m_y_hat = restore_y_and_add_multiply_inplace_cuda(residuals, m_means, m_mask_1, m_y_hat, q_dec);
++}
++
++void DMCLDProxy::reconstruct_y(const at::Tensor& residuals, int qp)
++{
++    restore_y_latents(residuals);
 +    m_feature_p = m_decoder.forward(m_y_hat, m_cat_decoder, m_q_decoder[qp]);
++}
++
++void DMCLDProxy::ensure_prefix_masks()
++{
++    if (!m_has_prefix_mod || m_prefix_masks_ready || !m_mask_0.defined()) return;
++    auto options = m_y_hat.options().memory_format(at::MemoryFormat::ChannelsLast);
++    const at::Tensor masks[2] = { m_mask_0, m_mask_1 };
++    auto ch = at::arange(g_ch_y, m_mask_0.options().dtype(at::kLong)).view({ 1, g_ch_y, 1, 1 });
++    auto band = at::div(at::remainder(ch, 64), 8, "trunc");
++    auto received = at::zeros_like(m_mask_0);
++    for (int g = 0; g < 2; ++g) {
++        for (int b = 0; b < 8; ++b) {
++            received = received | (masks[g] & band.eq(b));
++            m_pht_unreceived_16[8 * g + b] = received.logical_not().to(options);
++        }
++    }
++    if (!m_pht_q_dec_active.defined()) {
++        m_pht_q_dec_active = at::empty({ 1, g_ch_d, 1, 1 }, m_q_decoder[0].options());
++    }
++    m_prefix_masks_ready = true;
 +}
 +
 +void DMCLDProxy::prepare_context(bool has_memory)
@@ -123,15 +160,34 @@
 +    return {m_z_hat_io, m_y_q_r, m_y_indexes_prev, m_skip_cond};
 +}
 +
++std::vector<at::Tensor> DMCLDProxy::pht_conditions(int qp) const
++{
++    return {m_q_encoder[qp], m_q_decoder[qp], m_q_feature[qp], m_common_params,
++            m_means, m_y_hat, m_z_hat};
++}
++
 +std::vector<at::Tensor> DMCLDProxy::pht_masks() const
 +{
 +    return {m_mask_0, m_mask_1};
 +}
 +
-+void DMCLDProxy::pht_render(const at::Tensor& residuals, int qp, bool reset)
++void DMCLDProxy::pht_render(const at::Tensor& residuals, int qp, bool reset,
++                            int stage, int total_layers)
 +{
 +    m_y_q_r.copy_(residuals);
-+    run([&](int q) { reconstruct_y(m_y_q_r, q); }, m_gexec_pht_synthesis, qp);
++    if (m_has_prefix_mod) {
++        ensure_prefix_masks();
++        const int slot = std::clamp((stage * 16) / total_layers - 1, 0, 15);
++        run([&]() { restore_y_latents(m_y_q_r); }, m_gexec_pht_restore);
++        if (slot < 15) {
++            m_y_hat.addcmul_(m_pht_unreceived_16[slot], m_pht_prefix_bias[qp][slot]);
++        }
++        m_pht_q_dec_active.copy_(m_pht_prefix_scale[qp][slot], true);
++        run([&]() { m_feature_p = m_decoder.forward(m_y_hat, m_cat_decoder, m_pht_q_dec_active); },
++            m_gexec_pht_decoder_mod);
++    } else {
++        run([&](int q) { reconstruct_y(m_y_q_r, q); }, m_gexec_pht_synthesis, qp);
++    }
 +    if (reset) {
 +        run([&]() { m_feature_i = m_recon_head.forward_reset(m_feature_p); },
 +            m_gexec_pht_refresh);
@@ -143,7 +199,6 @@
 +    run([&]() { m_x_hat = m_recon_head.forward(m_feature_p); }, m_gexec_pht_display);
 +    return m_x_hat;
 +}
-+
 +
 +void DMCLDProxy::pht_load_reference(const std::vector<at::Tensor>& reference, bool refresh)
 +{
@@ -168,7 +223,7 @@
  
      CUDA_CHECK(cudaEventRecord(m_event_y, stream));
      {
-@@ -525,28 +614,7 @@
+@@ -525,28 +657,7 @@
      }
      CUDA_CHECK(cudaStreamWaitEvent(stream, m_event_z_ready));
  
@@ -198,7 +253,7 @@
  
      CUDA_CHECK(cudaEventRecord(m_event_y, stream));
      {
-@@ -576,11 +644,7 @@
+@@ -576,11 +687,7 @@
      auto lambda_dec_3 = [&](const int qp) {
          m_y_q_r = conditional_recover_with_type_conversion_cuda(m_y_decoded, m_skip_cond, m_y_num,
                                                                  m_dtype, m_y_q_r);
@@ -211,7 +266,34 @@
          m_x_hat = m_recon_head.forward(m_feature_p);  // m_feature_i is also updated for reset purpose
      };
  
-@@ -661,14 +725,18 @@
+@@ -607,6 +714,26 @@
+         m_q_feature[i] = q_feature.index({ at::indexing::Slice(i, i + 1), at::indexing::Slice(),
+                                            at::indexing::None, at::indexing::None });
+     }
++    m_has_prefix_mod = state_dict.count("pht_prefix_bias") > 0 && state_dict.count("pht_prefix_scale") > 0;
++    m_prefix_masks_ready = false;
++    destroy_cuda_graph_exec(m_gexec_pht_restore);
++    destroy_cuda_graph_exec(m_gexec_pht_decoder_mod);
++    if (m_has_prefix_mod) {
++        auto bias = state_dict.at("pht_prefix_bias");
++        auto scale = state_dict.at("pht_prefix_scale");
++        for (int i = 0; i < g_qp_num; i++) {
++            for (int s = 0; s < 16; s++) {
++                m_pht_prefix_bias[i][s] = bias.index({
++                    at::indexing::Slice(i, i + 1), s, at::indexing::Slice(),
++                    at::indexing::None, at::indexing::None
++                }).contiguous();
++                m_pht_prefix_scale[i][s] = (m_q_decoder[i] * scale.index({
++                    at::indexing::Slice(i, i + 1), s, at::indexing::Slice(),
++                    at::indexing::None, at::indexing::None
++                })).contiguous();
++            }
++        }
++    }
+     m_encoder.set_param(get_submodule_state_dict(state_dict, "encoder."));
+     m_hyper_encoder.set_param(get_submodule_state_dict(state_dict, "hyper_encoder."));
+     m_temporal_prior_encoder.set_param(
+@@ -661,14 +788,20 @@
  {
      for (int i = 0; i < g_qp_num; ++i) {
          destroy_cuda_graph_exec(m_gexec_enc_0[i]);
@@ -225,12 +307,22 @@
 +        destroy_cuda_graph_exec(m_gexec_pht_context[i]);
      }
      destroy_cuda_graph_exec(m_gexec_dec_2);
++    destroy_cuda_graph_exec(m_gexec_pht_restore);
++    destroy_cuda_graph_exec(m_gexec_pht_decoder_mod);
 +    destroy_cuda_graph_exec(m_gexec_pht_display);
 +    destroy_cuda_graph_exec(m_gexec_pht_refresh);
      for (int i = 0; i < g_qp_num; ++i) {
          destroy_cuda_graph_exec(m_gexec_dec_1[i]);
          destroy_cuda_graph_exec(m_gexec_dec_3[i]);
-@@ -758,7 +826,8 @@
+@@ -704,6 +837,7 @@
+ 
+     m_H8 = H8;
+     m_W8 = W8;
++    m_prefix_masks_ready = false;
+     clear_cuda_graph();
+     g_tensor_pool.clear(H8, W8);
+ 
+@@ -758,7 +892,8 @@
      std::tie(m_y_hat, m_common_params) = split_tensors_2(m_cat_spatial_prior, g_ch_y, g_ch_y * 3);
  
      // pre allocate other tensors
@@ -242,7 +334,7 @@
      m_z_hat_io = at::empty(z_shape, options.dtype(at::kChar));
 --- a/bind.cpp
 +++ b/bind.cpp
-@@ -52,5 +52,13 @@
+@@ -54,5 +54,16 @@
          .def("compress", &DMCLDProxy::compress)
          .def("decompress", &DMCLDProxy::decompress)
          .def("audit_reference", &DMCLDProxy::audit_reference)
@@ -252,8 +344,11 @@
 +        .def("pht_analyze", &DMCLDProxy::pht_analyze)
 +        .def("pht_prior", &DMCLDProxy::pht_prior)
 +        .def("pht_symbols", &DMCLDProxy::pht_symbols)
++        .def("pht_conditions", &DMCLDProxy::pht_conditions)
 +        .def("pht_masks", &DMCLDProxy::pht_masks)
-+        .def("pht_render", &DMCLDProxy::pht_render)
++        .def("pht_render", &DMCLDProxy::pht_render,
++             py::arg("residuals"), py::arg("qp"), py::arg("reset"),
++             py::arg("stage") = 8, py::arg("total_layers") = 8)
 +        .def("pht_display", &DMCLDProxy::pht_display)
 +        .def("pht_load_reference", &DMCLDProxy::pht_load_reference);
  }

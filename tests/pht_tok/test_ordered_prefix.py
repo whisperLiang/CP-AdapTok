@@ -1,0 +1,111 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import torch
+
+from baselines.dcvc_uf.native import NativeNetworks
+from pht_tok.api import PHTTok
+from pht_tok.bitstream import Mode
+from pht_tok.codec import PHTDecoder, PHTEncoder, flat_nhwc
+from third_party.DCVC.src.utils.common import get_state_dict, set_torch_env
+
+
+def test_signed_bank_matches_official_rans_encoder_byte_for_byte():
+    weights = os.environ.get("PHT_WEIGHTS")
+    if not weights or not torch.cuda.is_available():
+        pytest.skip("requires official weights and extensions")
+    set_torch_env()
+    with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+        nets = NativeNetworks(Path(weights), "ld", 0.15)
+        tx = PHTEncoder(nets, b"testbank", backend="ld")
+        frames = torch.rand((2, 3, 64, 80), dtype=torch.float16, device="cuda",
+                            generator=torch.Generator("cuda").manual_seed(7)) - 0.5
+        tx.encode_intra(frames[:1], 32, 0)
+        analysis = tx.adapter.analyze(frames[1:2], 32)
+        hyper = flat_nhwc(analysis.hyper).cpu().numpy()
+        packed = analysis.packed.cpu().numpy()
+        keep = analysis.keep.cpu().numpy()
+        positions = tx.layout.active(keep, 8)
+        grouped = tuple(packed[idx] for idx in positions)
+        tx.entropy.start_mask_encoding(hyper, 32, analysis.hyper.shape[1], grouped)
+        legacy = tx.entropy.finish_mask_encoding()
+        fast = tx.entropy.bank.encode_masked(
+            hyper, 32 * analysis.hyper.shape[1], analysis.hyper.shape[1],
+            packed, keep, tx.layout.plan, 8,
+        )
+        assert fast == legacy
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("backend", "mode8", "mode16", "delay"), [
+    ("ld", Mode.LD_MASK, Mode.LD_MASK_16, 1),
+    ("hts", Mode.MASK_FINE, Mode.MASK_16, 8),
+])
+def test_sixteen_layer_dyadic_nesting_and_prefix_mod(backend, mode8, mode16, delay):
+    weights = os.environ.get("PHT_WEIGHTS")
+    if not weights or not torch.cuda.is_available():
+        pytest.skip("requires CUDA and official checkpoints")
+    set_torch_env()
+    wdir = Path(weights)
+    with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+        frames = torch.rand((1 + delay, 3, 80, 96), dtype=torch.float16, device="cuda",
+                            generator=torch.Generator("cuda").manual_seed(11)) - 0.5
+        tx8 = PHTEncoder(NativeNetworks(wdir, backend, 0.15), b"nest-08!", backend=backend)
+        rx8 = PHTDecoder(NativeNetworks(wdir, backend, 0.15), b"nest-08!", backend=backend)
+        tx16 = PHTEncoder(NativeNetworks(wdir, backend, 0.15), b"nest-16!", backend=backend)
+        rx16 = PHTDecoder(NativeNetworks(wdir, backend, 0.15), b"nest-16!", backend=backend)
+
+        i8 = tx8.encode_intra(frames[:1], 32, 0)
+        i16 = tx16.encode_intra(frames[:1], 32, 0)
+        rx8.decode_prefix(i8.data)
+        rx16.decode_prefix(i16.data)
+
+        p8 = tx8.encode_chunk_once(frames[1:], 32, 1, 2, mode=mode8)
+        p16 = tx16.encode_chunk_once(frames[1:], 32, 1, 4, mode=mode16)
+        assert len(p16.prefix_boundaries) == 16
+        for k8 in (1, 2, 4, 8):
+            out8 = rx8.decode_prefix(p8.data[:p8.prefix_boundaries[k8 - 1]], commit=False).reconstruct()
+            out16 = rx16.decode_prefix(p16.data[:p16.prefix_boundaries[2 * k8 - 1]], commit=False).reconstruct()
+            assert all(torch.equal(a, b) for a, b in zip(out8, out16, strict=True))
+        full16 = rx16.decode_prefix(p16.data)
+        assert full16.reference_committed and full16.stage == 16
+        for a, b in zip(tx16.adapter.reference.tensors, rx16.adapter.reference.tensors, strict=True):
+            assert torch.equal(a, b)
+
+        # Verify Prefix-Mod checkpoint loading, Full-stage identity when slot 15 is neutral, and non-trivial partial modulation
+        with TemporaryDirectory(prefix="pht-mod-ckpt-") as tmp:
+            cdir = Path(tmp)
+            os.symlink(wdir / "cvpr2026_image.pth.tar", cdir / "cvpr2026_image.pth.tar")
+            sd = get_state_dict(wdir / f"cvpr2026_video_{backend}.pth.tar")
+            ch_y = 128 if backend == "ld" else 256
+            ch_d = 256 if backend == "ld" else 512
+            bias = torch.full((64, 16, ch_y), 0.25, dtype=torch.float16)
+            bias[:, 15, :] = 0.0
+            scale = torch.full((64, 16, ch_d), 1.125, dtype=torch.float16)
+            scale[:, 15, :] = 1.0
+            sd["pht_prefix_bias"] = bias
+            sd["pht_prefix_scale"] = scale
+            torch.save({"state_dict": sd}, cdir / f"cvpr2026_video_{backend}.pth.tar")
+
+            codec = PHTTok(backend, cdir, layers=16, reference_layers=4)
+            rgb = (frames.float() + 0.5).clamp(0, 1)
+            a_pkt = codec.encode(rgb[:1], qp=32)
+            assert codec.decode(a_pkt.data).stage == 1
+            p_pkt = codec.encode(rgb[1:], qp=32)
+            low_mod = codec.decode(p_pkt.prefix(max_bytes=p_pkt.prefix_boundaries[3]))
+            full_mod = codec.decode(p_pkt.data[p_pkt.prefix_boundaries[3]:], new_unit=False,
+                                    offset=p_pkt.prefix_boundaries[3])
+            assert low_mod.stage == 4 and low_mod.reference_committed
+            assert full_mod.stage == 16
+
+            # Full stage (slot 15) must match unmodulated Full reconstruction
+            stock_codec = PHTTok(backend, wdir, layers=16, reference_layers=4)
+            stock_codec.decode(stock_codec.encode(rgb[:1], qp=32).data)
+            stock_p = stock_codec.encode(rgb[1:], qp=32)
+            stock_low = stock_codec.decode(stock_p.prefix(max_bytes=stock_p.prefix_boundaries[3]))
+            assert not torch.equal(low_mod.frames, stock_low.frames)
+            stock_full = stock_codec.decode(stock_p.data[stock_p.prefix_boundaries[3]:], new_unit=False,
+                                            offset=stock_p.prefix_boundaries[3])
+            assert torch.equal(full_mod.frames, stock_full.frames)

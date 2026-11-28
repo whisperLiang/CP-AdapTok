@@ -51,11 +51,13 @@ class PHTTok:
 
     @staticmethod
     def _mode(backend: str, layers: int | None) -> Mode:
-        if backend == "ld" and layers in (None, 8):
-            return Mode.LD_MASK
-        if backend == "hts" and layers in (None, 4, 8):
+        if backend == "ld" and layers in (None, 8, 16):
+            return Mode.LD_MASK_16 if layers == 16 else Mode.LD_MASK
+        if backend == "hts" and layers in (None, 4, 8, 16):
+            if layers == 16:
+                return Mode.MASK_16
             return Mode.MASK_FINE if layers == 8 else Mode.MASK
-        raise ValueError("layer counts are 8 for LD and 4 or 8 for HT-S")
+        raise ValueError("layer counts are 8 or 16 for LD and 4, 8 or 16 for HT-S")
 
     @contextmanager
     def _device_stream(self):

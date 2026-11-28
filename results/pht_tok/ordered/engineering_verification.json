@@ -1,0 +1,285 @@
+{
+  "reads": {
+    "train": 0,
+    "validation": 174,
+    "test": 0
+  },
+  "checks": [
+    {
+      "backend": "hts",
+      "layers": 8,
+      "k_ref": 4,
+      "checked_units": 104,
+      "fragmented_qp32_p_units": 23,
+      "random_budget_switch_p_units": 69,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 16,
+          "native_bytes": 316686,
+          "progressive_full_bytes": 319455,
+          "overhead_pct": 0.8743676701843395
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1031863,
+          "progressive_full_bytes": 1034141,
+          "overhead_pct": 0.2207657411885
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 48,
+          "native_bytes": 2787352,
+          "progressive_full_bytes": 2789609,
+          "overhead_pct": 0.0809729090549105
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 63,
+          "native_bytes": 5693905,
+          "progressive_full_bytes": 5696166,
+          "overhead_pct": 0.03970912756710021
+        }
+      ],
+      "label": "a3"
+    },
+    {
+      "backend": "hts",
+      "layers": 16,
+      "k_ref": 8,
+      "checked_units": 104,
+      "fragmented_qp32_p_units": 23,
+      "random_budget_switch_p_units": 69,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 16,
+          "native_bytes": 316686,
+          "progressive_full_bytes": 321589,
+          "overhead_pct": 1.548221266491101
+        },
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1031863,
+          "progressive_full_bytes": 1036245,
+          "overhead_pct": 0.42466877870415143
+        },
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 48,
+          "native_bytes": 2787352,
+          "progressive_full_bytes": 2791733,
+          "overhead_pct": 0.15717426431969272
+        },
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 63,
+          "native_bytes": 5693905,
+          "progressive_full_bytes": 5698266,
+          "overhead_pct": 0.07659067019909482
+        }
+      ],
+      "label": "a3"
+    },
+    {
+      "backend": "ld",
+      "layers": 8,
+      "k_ref": 5,
+      "checked_units": 696,
+      "fragmented_qp32_p_units": 171,
+      "random_budget_switch_p_units": 513,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 16,
+          "native_bytes": 361632,
+          "progressive_full_bytes": 384541,
+          "overhead_pct": 6.334892929829228
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1236341,
+          "progressive_full_bytes": 1257962,
+          "overhead_pct": 1.7487893712171632
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 48,
+          "native_bytes": 3499093,
+          "progressive_full_bytes": 3516754,
+          "overhead_pct": 0.5047307973809145
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 63,
+          "native_bytes": 8070624,
+          "progressive_full_bytes": 8086639,
+          "overhead_pct": 0.19843570955604406
+        }
+      ],
+      "label": "a3"
+    },
+    {
+      "backend": "ld",
+      "layers": 16,
+      "k_ref": 10,
+      "checked_units": 696,
+      "fragmented_qp32_p_units": 171,
+      "random_budget_switch_p_units": 513,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 16,
+          "native_bytes": 361632,
+          "progressive_full_bytes": 400751,
+          "overhead_pct": 10.81735023449253
+        },
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1236341,
+          "progressive_full_bytes": 1273962,
+          "overhead_pct": 3.0429307124814287
+        },
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 48,
+          "native_bytes": 3499093,
+          "progressive_full_bytes": 3532588,
+          "overhead_pct": 0.9572480639983061
+        },
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 63,
+          "native_bytes": 8070624,
+          "progressive_full_bytes": 8102391,
+          "overhead_pct": 0.39361268719741993
+        }
+      ],
+      "label": "a3"
+    },
+    {
+      "backend": "hts",
+      "layers": 8,
+      "k_ref": 4,
+      "checked_units": 104,
+      "fragmented_qp32_p_units": 23,
+      "random_budget_switch_p_units": 69,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 16,
+          "native_bytes": 321820,
+          "progressive_full_bytes": 324545,
+          "overhead_pct": 0.8467466285501102
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1040347,
+          "progressive_full_bytes": 1042610,
+          "overhead_pct": 0.217523576268297
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 48,
+          "native_bytes": 2798201,
+          "progressive_full_bytes": 2800458,
+          "overhead_pct": 0.08065896624296354
+        },
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 63,
+          "native_bytes": 5706440,
+          "progressive_full_bytes": 5708710,
+          "overhead_pct": 0.039779617414703594
+        }
+      ],
+      "label": "a4"
+    },
+    {
+      "backend": "ld",
+      "layers": 8,
+      "k_ref": 5,
+      "checked_units": 696,
+      "fragmented_qp32_p_units": 171,
+      "random_budget_switch_p_units": 513,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 16,
+          "native_bytes": 397893,
+          "progressive_full_bytes": 420790,
+          "overhead_pct": 5.75456215615755
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1290060,
+          "progressive_full_bytes": 1311491,
+          "overhead_pct": 1.661240562454469
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 48,
+          "native_bytes": 3586218,
+          "progressive_full_bytes": 3603810,
+          "overhead_pct": 0.49054463504449863
+        },
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 63,
+          "native_bytes": 8199640,
+          "progressive_full_bytes": 8215682,
+          "overhead_pct": 0.1956427355347401
+        }
+      ],
+      "label": "a4"
+    }
+  ]
+}

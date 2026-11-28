@@ -26,10 +26,12 @@ class Mode(IntEnum):
     LD_MASK = 4
     LD_INTRA = 5
     MASK_FINE = 6
+    LD_MASK_16 = 7
+    MASK_16 = 8
 
     @property
     def backend(self) -> str:
-        return "ld" if self in (Mode.LD_MASK, Mode.LD_INTRA) else "hts"
+        return "ld" if self in (Mode.LD_MASK, Mode.LD_INTRA, Mode.LD_MASK_16) else "hts"
 
     @property
     def is_intra(self) -> bool:
@@ -45,7 +47,8 @@ class Mode(IntEnum):
 
 
 _LAYERS = {Mode.MASK: 4, Mode.PRECISION: 4, Mode.INTRA: 1,
-           Mode.LD_MASK: 8, Mode.LD_INTRA: 1, Mode.MASK_FINE: 8}
+           Mode.LD_MASK: 8, Mode.LD_INTRA: 1, Mode.MASK_FINE: 8,
+           Mode.LD_MASK_16: 16, Mode.MASK_16: 16}
 
 
 @dataclass(frozen=True, slots=True)

@@ -30,7 +30,11 @@ def restore_native_rgb(yuv: list[Tensor], unit: Unit, height: int, width: int) -
 
 def load_weights(net, path: Path, skip_threshold: float):
     net.eval().requires_grad_(False)
-    net.load_state_dict(get_state_dict(path), strict=True)
+    sd = get_state_dict(path)
+    for extra_key in ("pht_prefix_bias", "pht_prefix_scale"):
+        if extra_key in sd and not hasattr(net, extra_key):
+            net.register_parameter(extra_key, torch.nn.Parameter(torch.empty_like(sd[extra_key]), requires_grad=False))
+    net.load_state_dict(sd, strict=True)
     net.update(skip_threshold)
     return net.half().cuda().to(memory_format=torch.channels_last)
 

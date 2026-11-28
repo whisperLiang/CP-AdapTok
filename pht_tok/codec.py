@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -42,17 +43,46 @@ def flat_nhwc(values: Tensor) -> Tensor:
 
 class Layout:
     def __init__(self, adapter: NativeBackend):
+        from pht_entropy_native import PartitionPlan
+
         masks = adapter.masks()
         _, channels, h, w = masks[0].shape
+        self.masks = masks
+        self.channels = channels
         self.shape = (1, h, w, channels)
         self.device = masks[0].device
         self.positions = tuple(np.flatnonzero(flat_nhwc(mask).cpu().numpy()) for mask in masks)
         self.size = masks[0].numel()
+        pos_i32 = [pos.astype(np.int32, copy=False) for pos in self.positions]
+        self.plan: Any = PartitionPlan(pos_i32, channels, self.size)
+        self._spatial_masks: dict[tuple[int, int], Tensor] = {}
+        pin = self.device.type == "cuda"
+        self.packed_pin = torch.empty(self.size, dtype=torch.int16, pin_memory=pin)
+        self.keep_pin = torch.empty(self.size, dtype=torch.bool, pin_memory=pin)
+        self.indexes_pin = torch.empty(self.size, dtype=torch.uint8, pin_memory=pin)
+        self.dense_pin = torch.zeros(self.size, dtype=torch.float16, pin_memory=pin)
 
     def active(self, keep: np.ndarray, layers: int | None = None) -> tuple[np.ndarray, ...]:
-        partitions = (layers or len(self.positions)) // len(self.positions)
-        return tuple(part[keep[part]] for indices in self.positions
-                     for part in (indices[i::partitions] for i in range(partitions)))
+        target = layers or len(self.positions)
+        return self.plan.active_numpy(np.ascontiguousarray(keep, dtype=np.bool_), target)
+
+    def spatial_mask(self, layers: int, k_ref: int) -> Tensor:
+        key = (layers, k_ref)
+        cached = self._spatial_masks.get(key)
+        if cached is not None:
+            return cached
+        m_count = len(self.masks)
+        partitions = layers // m_count
+        band_width = 64 // partitions
+        ch_idx = torch.arange(self.channels, device=self.device).view(1, self.channels, 1, 1)
+        band_of_ch = (ch_idx % 64) // band_width
+        acc = torch.zeros_like(self.masks[0], dtype=torch.float16)
+        for stage in range(k_ref):
+            m_idx, b_idx = divmod(stage, partitions)
+            acc = acc + (self.masks[m_idx] & (band_of_ch == b_idx)).to(torch.float16)
+        cached = acc.contiguous(memory_format=torch.channels_last)
+        self._spatial_masks[key] = cached
+        return cached
 
     def to_spatial(self, dense: Tensor) -> Tensor:
         return dense.view(self.shape).permute(0, 3, 1, 2)
@@ -137,24 +167,20 @@ class PHTEncoder(Peer):
             self.commit(header)
         return stream
 
-
     def _mask_payloads(self, analysis: NativeSymbols, header: ChunkHeader, layout: Layout,
                        commit: bool) -> tuple[bytes, ...]:
         hyper = flat_nhwc(analysis.hyper).cpu().numpy()
-        packed = analysis.packed.cpu().numpy()
-        keep = analysis.keep.cpu().numpy()
-        positions = layout.active(keep, header.mode.layers)
-        grouped = tuple(packed[indices] for indices in positions)
-        self.entropy.start_mask_encoding(hyper, header.qp, analysis.hyper.shape[1], grouped)
+        layout.packed_pin.copy_(analysis.packed, non_blocking=False)
+        layout.keep_pin.copy_(analysis.keep, non_blocking=False)
         if commit:
             residuals = analysis.residuals
             if header.mode != Mode.MASK and header.k_ref < header.mode.layers:
-                dense = layout.zeros()
-                selected = np.concatenate(positions[:header.k_ref])
-                layout.scatter(dense, selected, (packed[selected] >> 8).astype(np.int8))
-                residuals = layout.to_spatial(dense)
+                residuals = residuals * layout.spatial_mask(header.mode.layers, header.k_ref)
             self.adapter.render(header, header.k_ref, residuals, display=False, received=False)
-        return self.entropy.finish_mask_encoding()
+        return self.entropy.bank.encode_masked(
+            hyper, header.qp * analysis.hyper.shape[1], analysis.hyper.shape[1],
+            layout.packed_pin.numpy(), layout.keep_pin.numpy(), layout.plan, header.mode.layers,
+        )
 
     def _precision_payloads(self, analysis: NativeSymbols, header: ChunkHeader, layout: Layout,
                             commit: bool) -> tuple[bytes, ...]:
@@ -213,8 +239,18 @@ class ProgressiveDecodeSession:
     def decode_new_layers(self) -> int:
         self._active()
         try:
+            batch: list[bytes] = []
             for payload in self.pending:
-                self._decode(payload)
+                if not self._ready or self.header.mode == Mode.PRECISION:
+                    self._decode(payload)
+                else:
+                    batch.append(payload)
+                    if (self._allow_commit and not self.reference_committed
+                            and self.stage + len(batch) == self.header.k_ref):
+                        self._decode_mask_batch(batch)
+                        batch.clear()
+            if batch:
+                self._decode_mask_batch(batch)
         except (ValueError, RuntimeError):
             self._failed = True
             raise
@@ -245,13 +281,36 @@ class ProgressiveDecodeSession:
         template = peer.adapter.proxy.pht_symbols(False)[0]
         hyper = peer.entropy.decode_z(payload, header.qp, tuple(template.shape), template.device)
         indexes, keep = peer.adapter.start_decoding(hyper, header.qp)
-        self._indexes = indexes.cpu().numpy()
         layout = peer.layout
         assert layout is not None
-        enabled = keep.cpu().numpy()
-        self._positions = ((np.flatnonzero(enabled),) if header.mode == Mode.PRECISION
-                           else layout.active(enabled, header.mode.layers))
+        layout.indexes_pin.copy_(indexes, non_blocking=False)
+        layout.keep_pin.copy_(keep, non_blocking=False)
+        self._indexes = layout.indexes_pin.numpy()
+        self._keep = layout.keep_pin.numpy()
+        layout.dense_pin.zero_()
+        self._dense_u16 = layout.dense_pin.view(torch.uint16).numpy()
+        if header.mode == Mode.PRECISION:
+            self._positions = (np.flatnonzero(self._keep),)
         self._dense = layout.zeros()
+
+    def _decode_mask_batch(self, batch: list[bytes]) -> None:
+        peer, header = self.peer, self.header
+        layout = peer.layout
+        assert layout is not None
+        start = self.stage
+        peer.entropy.bank.decode_masked_batch(
+            batch, start, self._indexes, self._keep, self._dense_u16, layout.plan, header.mode.layers,
+        )
+        self._dense.copy_(layout.dense_pin, non_blocking=False)
+        if header.mode == Mode.MASK:
+            spatial = layout.to_spatial(self._dense)
+            for s in range(start, start + len(batch)):
+                peer.adapter.accept_mask_layer(header, s, spatial)
+        self.entropy_decodes += len(batch)
+        self.stage += len(batch)
+        self._cache = None
+        if self.stage == header.k_ref and self._allow_commit:
+            self.commit_reference()
 
     def _decode_enhancement(self, payload: bytes) -> None:
         peer = self.peer
@@ -264,10 +323,7 @@ class ProgressiveDecodeSession:
             )
             layout.scatter(self._dense, positions, peer.entropy.precision.preview(self._parents, self.stage))
         else:
-            positions = self._positions[self.stage]
-            values = peer.entropy.decode_y(payload, self._indexes[positions])
-            layout.scatter(self._dense, positions, values)
-            peer.adapter.accept_mask_layer(self.header, self.stage, layout.to_spatial(self._dense))
+            self._decode_mask_batch([payload])
 
     def _render(self, display: bool) -> list[Tensor]:
         out = self.peer.adapter.render(self.header, self.stage, self.residuals(), display=display, received=True)

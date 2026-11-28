@@ -12,7 +12,7 @@ from pht_tok.precision import WIDTHS, PrecisionTables, refinement_context, repre
 class NativeEntropy:
     def __init__(self, model: Any):
         from MLCodec_extensions_cpp import RansEncoder
-        from pht_entropy_native import SignedDecoder
+        from pht_entropy_native import SignedBank, SignedDecoder
 
         self.y_tables = y, y_sizes = model.gaussian_encoder.get_cdf_info()
         self.z_tables = z, z_sizes = model.bit_estimator_z.get_cdf_info()
@@ -25,6 +25,7 @@ class NativeEntropy:
         self.writer.set_cdf(z, z_sizes, 0)
         self.y_decoder = SignedDecoder(y, y_sizes, True)
         self.z_decoder = SignedDecoder(z, z_sizes, False)
+        self.bank = SignedBank(y, y_sizes, z, z_sizes)
         self._precision: ConditionalEntropy | None = None
 
     @property
@@ -64,7 +65,7 @@ class NativeEntropy:
 
     def decode_z(self, payload: bytes, qp: int, shape: tuple[int, ...], device: torch.device) -> Tensor:
         _, channels, height, width = shape
-        values = self.z_decoder.z(payload, channels * height * width, qp * channels, channels)
+        values = self.bank.decode_z(payload, channels * height * width, qp * channels, channels)
         return torch.from_numpy(values.reshape(1, height, width, channels)).to(device).permute(0, 3, 1, 2)
 
 
