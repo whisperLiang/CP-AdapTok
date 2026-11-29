@@ -109,11 +109,12 @@ def load_official_64pt_envelope(backend: str, profile: str = "official") -> dict
             continue
         pts.sort(key=lambda t: t[0])
         # Keep strictly monotone frontier in quality -> log(rate)
-        qx, lr = [], []
+        qx: list[float] = []
+        lr: list[float] = []
         for q_val, mbps in pts:
             if not qx or q_val > qx[-1] + 1e-9:
                 qx.append(q_val)
-                lr.append(np.log(mbps))
+                lr.append(float(np.log(mbps)))
         if len(qx) >= 4:
             envelopes[metric] = (np.array(qx), np.array(lr))
     return envelopes
@@ -127,21 +128,22 @@ def equal_quality_extra_rate_percent(
     cand_mbps = float(cand_row["mbps"])
 
     if calib_env and metric in calib_env:
-        qx, lr = calib_env[metric]
+        qx_arr, lr_arr = calib_env[metric]
     else:
-        pts = sorted((sign * float(r[metric]), np.log(float(r["mbps"]))) for r in native_curves)
-        qx_l, lr_l = [], []
+        pts = sorted((sign * float(r[metric]), float(np.log(float(r["mbps"])))) for r in native_curves)
+        qx_l: list[float] = []
+        lr_l: list[float] = []
         for q_v, l_v in pts:
             if not qx_l or q_v > qx_l[-1] + 1e-9:
                 qx_l.append(q_v)
                 lr_l.append(l_v)
         if len(qx_l) < 2:
             return None
-        qx, lr = np.array(qx_l), np.array(lr_l)
+        qx_arr, lr_arr = np.array(qx_l), np.array(lr_l)
 
-    if not (qx[0] <= target_q <= qx[-1]):
+    if not (qx_arr[0] <= target_q <= qx_arr[-1]):
         return None
-    interp = PchipInterpolator(qx, lr, extrapolate=False)
+    interp = PchipInterpolator(qx_arr, lr_arr, extrapolate=False)
     ref_mbps = float(np.exp(interp(target_q)))
     return float(100.0 * (cand_mbps / ref_mbps - 1.0))
 
@@ -200,8 +202,8 @@ def evaluate_progressive_method(
     for qp in qps:
         for source in sources:
             units = list(NativeSchedule(delay, reset_interval=128).units(len(source.rgb)))
-            sizes = [[] for _ in range(layers)]
-            images = [[] for _ in range(layers)]
+            sizes: list[list[int]] = [[] for _ in range(layers)]
+            images: list[list[torch.Tensor]] = [[] for _ in range(layers)]
             tx.key = rx.key = None
 
             if fixed_official_ref:
@@ -255,6 +257,7 @@ def evaluate_progressive_method(
                     prev_end = end
 
                 if not fixed_official_ref:
+                    assert tx.adapter.reference is not None and rx.adapter.reference is not None
                     exact_tuple(tx.adapter.reference.tensors, rx.adapter.reference.tensors, "closed-loop reference")
 
                 ref_bytes_sum[qp] += pkt.prefix_boundaries[k_ref - 1]

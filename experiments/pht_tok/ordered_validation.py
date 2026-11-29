@@ -8,6 +8,7 @@ import json
 import random
 from pathlib import Path
 from statistics import mean
+from typing import Any
 
 import numpy as np
 import torch
@@ -331,7 +332,7 @@ def session_replay_kref(ep, method_label: str, source, trace, timing, models, qu
     ep.reset()
     transport = Transport(trace, seed=272026, rtt_seconds=RTT)
     enc_seconds, dec_seconds = timing
-    observations = []
+    observations: list[Any] = []
     rows = []
     enc_free = dec_free = forecast_free = 0.0
     for unit in ep.case.units(len(source.rgb)):
@@ -424,8 +425,8 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
     ]
     endpoints = [(label, Endpoints(w_dir, case), prof_key) for label, w_dir, case, prof_key in net_specs]
 
-    aggregate = []
-    details = []
+    aggregate: list[dict[str, Any]] = []
+    details: list[dict[str, Any]] = []
     intervals: dict[str, dict] = {}
     sources_names = sorted({s.name for s in validate})
 

@@ -9,6 +9,7 @@ import os
 import random
 import time
 from pathlib import Path
+from typing import Any
 
 import lpips
 import numpy as np
@@ -114,6 +115,11 @@ class OrderedVideoDataset(Dataset):
 class SmoothPrefixMod(nn.Module):
     """Smooth 5-basis QP modulation across QPs 0..63 with lossless warm-start materialization."""
 
+    phi: Tensor
+    slot_mask: Tensor
+    base_bias: Tensor
+    base_scale: Tensor
+
     def __init__(self, init_bias: Tensor, init_scale: Tensor):
         super().__init__()
         _, slots, ch_y = init_bias.shape
@@ -141,7 +147,7 @@ class SmoothPrefixMod(nn.Module):
         return bias, scale
 
 
-def attach_prefix_mod(net: nn.Module, backend: str) -> None:
+def attach_prefix_mod(net: Any, backend: str) -> None:
     ch_y = 128 if backend == "ld" else 256
     ch_d = 256 if backend == "ld" else 512
     if not hasattr(net, "pht_prefix_bias"):
@@ -153,7 +159,7 @@ def attach_prefix_mod(net: nn.Module, backend: str) -> None:
 
 
 def build_stage_band_masks(
-    net: nn.Module, backend: str, bsz: int, ch_y: int, h16: int, w16: int, layers: int, device: torch.device
+    net: Any, backend: str, bsz: int, ch_y: int, h16: int, w16: int, layers: int, device: torch.device
 ) -> tuple[tuple[Tensor, ...], tuple[Tensor, ...], tuple[Tensor, ...]]:
     """Return (native_masks, group_masks[0..K-1], cumulative_masks[0..K-1]) matching C++ PartitionPlan."""
     if backend == "ld":
@@ -179,7 +185,7 @@ def build_stage_band_masks(
 
 
 def hybrid_distortion(
-    net: nn.Module,
+    net: Any,
     x_yuv: Tensor,
     x_hat_yuv: Tensor,
     rgb_weight: float = 0.6,
@@ -202,7 +208,7 @@ def hybrid_distortion(
 
 
 def forward_ordered_unit(
-    net: nn.Module,
+    net: Any,
     backend: str,
     x_unit: Tensor,
     qp: Tensor,
@@ -393,7 +399,9 @@ def forward_ordered_unit(
     return loss, stats
 
 
-def configure_trainable_params(net: nn.Module, mode: str, base_lr: float) -> tuple[list[dict], list[nn.Parameter]]:
+def configure_trainable_params(
+    net: Any, mode: str, base_lr: float
+) -> tuple[list[dict[str, Any]], list[nn.Parameter]]:
     """Select trainable parameter groups for A1 (decoder+mod), A2/A3 (joint), or A4 (perceptual)."""
     for p in net.parameters():
         p.requires_grad_(False)
@@ -411,7 +419,7 @@ def configure_trainable_params(net: nn.Module, mode: str, base_lr: float) -> tup
             {"params": fast_params, "lr": base_lr * 6.0, "weight_decay": 0.0},
         ]
         return groups, all_params
-    elif mode in ("a2", "a3"):
+    if mode in ("a2", "a3"):
         net_prefixes = (
             "feature_adaptor_i.", "feature_adaptor_m.", "feature_extractor.",
             "encoder.", "hyper_encoder.", "hyper_decoder.", "temporal_prior_encoder.",
@@ -438,31 +446,10 @@ def configure_trainable_params(net: nn.Module, mode: str, base_lr: float) -> tup
             {"params": fast_params, "lr": base_lr * 6.0, "weight_decay": 0.0},
         ]
         return groups, all_params
-    elif mode == "a4":
-        net_prefixes = ("decoder.", "recon_head.")
-        fast_prefixes = ("prefix_mod_helper.",)
-    else:
-        raise ValueError(f"Unknown training mode: {mode}")
-
-    net_params, fast_params = [], []
-    for name, param in net.named_parameters():
-        if name.startswith(fast_prefixes):
-            param.requires_grad_(True)
-            fast_params.append(param)
-        elif name.startswith(net_prefixes):
-            param.requires_grad_(True)
-            net_params.append(param)
-    all_params = net_params + fast_params
-    if not all_params:
-        raise RuntimeError(f"No trainable parameters matched for mode {mode}")
-    groups = [
-        {"params": net_params, "lr": base_lr, "weight_decay": 1e-6},
-        {"params": fast_params, "lr": base_lr * 6.0, "weight_decay": 0.0},
-    ]
-    return groups, all_params
+    raise ValueError(f"Unknown training mode: {mode}")
 
 
-def enforce_neutral_full_prefix_mod(net: nn.Module) -> None:
+def enforce_neutral_full_prefix_mod(net: Any) -> None:
     """Materialize SmoothPrefixMod (if present) and keep slot 15 neutral: bias=0, scale=1."""
     with torch.no_grad():
         if hasattr(net, "prefix_mod_helper"):
@@ -506,7 +493,7 @@ def build_prefix_weights_and_schedule(
 
 
 def export_checkpoint_bundle(
-    net: nn.Module, backend: str, base_weights_dir: Path, out_dir: Path, metadata: dict
+    net: Any, backend: str, base_weights_dir: Path, out_dir: Path, metadata: dict[str, Any]
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     net.set_use_ckpt(False)
