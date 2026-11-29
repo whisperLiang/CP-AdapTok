@@ -79,7 +79,7 @@ class _CalibratedQuantizer(Quantizer):
         super().__init__()
         self.norm = nn.RMSNorm(width, eps=1e-6, elementwise_affine=False)
         self.projection = nn.Linear(width, dim, bias=False)
-        self.gain = nn.Parameter(torch.tensor(init_gain))
+        self.gain = nn.Parameter(torch.tensor(float(init_gain)))
 
     def _project(self, x: Tensor, limit: int | None) -> Tensor:
         # Keep the projection shape fixed when cutting within a pass to preserve the original signs.

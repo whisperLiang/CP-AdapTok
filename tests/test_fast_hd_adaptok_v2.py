@@ -189,7 +189,7 @@ def test_calibrated_fsq_and_profile_configs(tmp_path):
     config = PyramidConfig.from_yaml(root / "configs/fast_hd_adaptok_v2_hd_f16.yaml")
     assert config.alpha(0) == 0 and config.alpha(250) == 0.5 and config.alpha(500) == 1
     yaml = tmp_path / "fsq.yaml"
-    yaml.write_text("arch: v2_pyr_adaptok\nquantizer: fsq\ninterleave: false\n")
+    yaml.write_text("arch: v2_pyr_adaptok\nquantizer: fsq\ninterleave: false\ninit_gain: 2\n")
     model = PyrAdapTok(PyramidConfig.from_yaml(yaml)).eval()
     x = video(65, 77, frames=3)
     full = model.encode_block(x, 4, diagnostics=True)
