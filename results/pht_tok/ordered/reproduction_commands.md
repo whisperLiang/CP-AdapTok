@@ -1,6 +1,6 @@
 # Ordered PHT-Tok 复现命令清单
 
-所有命令在 `/home/whisperliang/.codex/worktrees/pht-tok/CP-AdapTok`（分支 `experiment/pht-tok`）下执行：
+所有命令在 `/home/whisperliang/CP-AdapTok`（分支 `experiment/pht-tok-ordered`）下执行：
 
 ```bash
 export PYTHON_BIN=/home/whisperliang/CP-AdapTok/.venv-native/bin/python
@@ -14,7 +14,7 @@ export PYTORCH_ALLOC_CONF=expandable_segments:True
 export PYTHONPATH="$PWD/.build/pht-tok/dual/site:$PWD"
 
 # 1. 构建 C++ OpenMP 8/16 档 PartitionPlan rANS 与 CUDA Graph Prefix-Mod 扩展
-bash experiments/pht_tok/native/build_entropy.sh "$PWD/.build/pht-tok/dual"
+bash experiments/pht_tok/native/build_entropy.sh dual
 bash experiments/pht_tok/native/build_dual.sh "$PWD/.build/pht-tok/dual"
 
 # 2. 生成 Stage 0 零训练象限内重要性置换权重

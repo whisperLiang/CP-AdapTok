@@ -72,7 +72,7 @@ static inline void rans_put_bits(uint32_t& r, uint8_t*& ptr, uint32_t val) {
 }
 
 static inline void encode_signed_symbol(
-    uint8_t*& ptr, uint32_t& r, int32_t symbol, int8_t max_val, const std::vector<EncSymbol>& syms
+    uint8_t*& ptr, uint32_t& r, int32_t symbol, int32_t max_val, const std::vector<EncSymbol>& syms
 ) {
     int32_t value = std::abs(symbol) * 2 - (symbol > 0);
     if (value >= max_val) {
@@ -355,7 +355,7 @@ public:
                 try {
                     if (task == 0) {
                         auto& buf = buffers[0];
-                        buf.resize(static_cast<std::size_t>(z_len) * 4 + 8);
+                        buf.resize(static_cast<std::size_t>(z_len) * 8 + 16);
                         uint8_t* end = buf.data() + buf.size();
                         uint8_t* ptr = end;
                         uint32_t rans = state_min;
@@ -368,7 +368,7 @@ public:
                     } else {
                         const auto& pos = grp[task - 1];
                         auto& buf = buffers[task];
-                        buf.resize(pos.size() * 4 + 8);
+                        buf.resize(pos.size() * 8 + 16);
                         uint8_t* end = buf.data() + buf.size();
                         uint8_t* ptr = end;
                         uint32_t rans = state_min;
@@ -458,7 +458,7 @@ public:
 private:
     static void build_enc_tables(
         const Array<int32_t>& cdfs, const Array<int32_t>& sizes,
-        std::vector<std::vector<EncSymbol>>& out_syms, std::vector<int8_t>& out_max
+        std::vector<std::vector<EncSymbol>>& out_syms, std::vector<int32_t>& out_max
     ) {
         const ssize_t num = sizes.size();
         const ssize_t cols = cdfs.shape(1);
@@ -466,7 +466,7 @@ private:
         out_max.resize(num);
         for (ssize_t i = 0; i < num; ++i) {
             const int32_t len = *sizes.data(i);
-            out_max[i] = static_cast<int8_t>(len - 2);
+            out_max[i] = len - 2;
             const int32_t* row = cdfs.data(i, 0);
             auto& vec = out_syms[i];
             vec.resize(cols);
@@ -482,9 +482,9 @@ private:
     SignedDecoder y_dec;
     SignedDecoder z_dec;
     std::vector<std::vector<EncSymbol>> y_enc_syms;
-    std::vector<int8_t> y_max_val;
+    std::vector<int32_t> y_max_val;
     std::vector<std::vector<EncSymbol>> z_enc_syms;
-    std::vector<int8_t> z_max_val;
+    std::vector<int32_t> z_max_val;
     std::array<uint16_t, 256> fp16_lut;
 };
 

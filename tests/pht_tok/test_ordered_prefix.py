@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
 import pytest
 import torch
 
@@ -10,6 +11,39 @@ from pht_tok.api import PHTTok
 from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, flat_nhwc
 from third_party.DCVC.src.utils.common import get_state_dict, set_torch_env
+
+
+def test_signed_bank_wide_cdf_table_roundtrip():
+    """Regression test: CDF tables with length > 129 (max_val >= 128) must not overflow int8."""
+    from pht_entropy_native import PartitionPlan, SignedBank
+
+    cols = 257
+    cdfs = np.zeros((2, cols), dtype=np.int32)
+    sizes = np.array([64, cols], dtype=np.int32)
+    for r, length in enumerate(sizes):
+        step = np.linspace(0, 65536, length, dtype=np.int64)
+        cdfs[r, :length] = step.astype(np.int32)
+    bank = SignedBank(cdfs, sizes, cdfs, sizes)
+    ch = 128
+    m0 = np.arange(0, ch, dtype=np.int32)
+    m1 = np.arange(ch, 2 * ch, dtype=np.int32)
+    plan = PartitionPlan([m0, m1], ch, 2 * ch)
+
+    z = np.array([-120, -65, 0, 65, 120, -1, 1, 42], dtype=np.int8)
+    syms = np.resize(np.array([-127, -90, -40, -1, 0, 1, 40, 90, 127], dtype=np.int8), 2 * ch)
+    cdf_idx = np.ones(2 * ch, dtype=np.uint8)
+    packed = ((syms.astype(np.int16) << 8) | cdf_idx.astype(np.int16)).astype(np.int16)
+    keep = np.ones(2 * ch, dtype=bool)
+
+    payloads = bank.encode_masked(z, 0, 2, packed, keep, plan, 8)
+    assert len(payloads) == 9
+    z_dec = bank.decode_z(payloads[0], len(z), 0, 2)
+    assert np.array_equal(z_dec, z)
+
+    dense_u16 = np.zeros(2 * ch, dtype=np.uint16)
+    bank.decode_masked_batch(list(payloads[1:]), 0, cdf_idx, keep, dense_u16, plan, 8)
+    decoded_f16 = dense_u16.view(np.float16).astype(np.int32)
+    assert np.array_equal(decoded_f16, syms.astype(np.int32))
 
 
 def test_signed_bank_matches_official_rans_encoder_byte_for_byte():
