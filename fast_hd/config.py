@@ -23,6 +23,14 @@ def _require_positive_int(value: int, name: str) -> None:
         raise ValueError(f"{name} must be a positive integer")
 
 
+def _model_options(path: str | Path, *, required_type: bool = True) -> dict:
+    config = yaml.safe_load(Path(path).read_text())
+    default = None if required_type else "fast_hd_adaptok"
+    if not isinstance(config, dict) or config.pop("model_type", default) != "fast_hd_adaptok":
+        raise ValueError("expected model_type: fast_hd_adaptok")
+    return config
+
+
 def _resolve_tiers(group_size: int, tiers: tuple[int, ...], maximum: int | None) -> tuple[int, ...]:
     _require_positive_int(group_size, "group_size")
     if maximum is None:
@@ -84,10 +92,7 @@ class FastHDConfig:
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "FastHDConfig":
-        config = yaml.safe_load(Path(path).read_text())
-        if not isinstance(config, dict) or config.pop("model_type", None) != "fast_hd_adaptok":
-            raise ValueError("expected model_type: fast_hd_adaptok")
-        return cls(**config)
+        return cls(**_model_options(path))
 
     def require_tier(self, tier: int) -> int:
         if type(tier) is not int or tier not in self.tiers:

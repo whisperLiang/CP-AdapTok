@@ -28,7 +28,20 @@ def _lpips_frames(x: Tensor, max_side: int) -> Tensor:
     return frames
 
 
-class MatryoshkaSpectralLoss(nn.Module):
+class _PerceptualLoss(nn.Module):
+    def __init__(self, lpips_weight: float):
+        super().__init__()
+        self.perceptual = _load_lpips() if lpips_weight else None
+        self.lpips_weight = lpips_weight
+
+    def train(self, mode: bool = True) -> "_PerceptualLoss":
+        super().train(mode)
+        if self.perceptual is not None:
+            self.perceptual.eval()
+        return self
+
+
+class MatryoshkaSpectralLoss(_PerceptualLoss):
     def __init__(
         self,
         *,
@@ -37,20 +50,12 @@ class MatryoshkaSpectralLoss(nn.Module):
         allocator_weight: float = 0.1,
         patchgan_loss: Callable[[Tensor, Tensor], Tensor] | None = None,
     ):
-        super().__init__()
         if lpips_weight < 0 or lpips_max_side < 32 or allocator_weight < 0:
             raise ValueError("weights must be nonnegative and lpips_max_side must be at least 32")
-        self.perceptual = _load_lpips() if lpips_weight else None
-        self.lpips_weight = lpips_weight
+        super().__init__(lpips_weight)
         self.lpips_max_side = lpips_max_side
         self.allocator_weight = allocator_weight
         self.patchgan_loss = patchgan_loss
-
-    def train(self, mode: bool = True) -> "MatryoshkaSpectralLoss":
-        super().train(mode)
-        if self.perceptual is not None:
-            self.perceptual.eval()
-        return self
 
     def _detail_loss(
         self, residual: Tensor, prediction: Tensor, target: Tensor, bands: tuple[Tensor, ...]
