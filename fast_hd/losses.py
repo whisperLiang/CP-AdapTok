@@ -26,15 +26,22 @@ def _coarse_targets(target: Tensor) -> tuple[Tensor, Tensor]:
     frames = target.transpose(1, 2).reshape(b * t, c, h, w).float()
     if (h, w) != (hp, wp):
         frames = F.pad(frames, (0, wp - w, 0, hp - h), mode="replicate")
-    rgb64 = F.avg_pool2d(frames, 64)
-    rgb128 = F.avg_pool2d(rgb64, 2, ceil_mode=True, count_include_pad=False)
-    return (rgb128.unflatten(0, (b, t)).transpose(1, 2), rgb64.unflatten(0, (b, t)).transpose(1, 2))
+    coarse = F.avg_pool2d(frames, 32).unflatten(0, (b, t)).transpose(1, 2)
+    detail = F.avg_pool2d(frames, 4).unflatten(0, (b, t)).transpose(1, 2)
+    return coarse, detail
+
+
+def _preview_loss(prediction: Tensor, reference: Tensor, scale: int) -> Tensor:
+    rgb = prediction.flatten(1, 2).to(dtype=torch.float32, memory_format=torch.channels_last)
+    resized = F.interpolate(rgb, scale_factor=scale, mode="bilinear", align_corners=False)
+    cropped = resized[..., :reference.size(-2), :reference.size(-1)]
+    return _charbonnier(cropped.unflatten(1, (3, prediction.size(2))) - reference)
 
 
 class PyramidProgressiveLoss(_PerceptualLoss):
     def __init__(
         self, *, lpips_weight: float = 0.05, lpips_warmup: int = 100, lpips_ramp: int = 50,
-        lpips_max_side: int = 256, coarse_weight: float = 0.35, intermediate_weight: float = 0.65,
+        lpips_max_side: int = 1920, coarse_weight: float = 0.35, intermediate_weight: float = 0.65,
         mse_weight: float = 4.0,
     ):
         if min(lpips_weight, coarse_weight, intermediate_weight, lpips_warmup, mse_weight) < 0:
@@ -52,7 +59,9 @@ class PyramidProgressiveLoss(_PerceptualLoss):
     def forward(self, output: PyramidSupervision, target: Tensor, *, step: int) -> Tensor:
         if output.full.shape != target.shape or output.intermediate.shape != target.shape:
             raise ValueError("target must match both reconstructed blocks")
-        coarse = sum(_charbonnier(x.float() - y) for x, y in zip(output.coarse, _coarse_targets(target), strict=True))
+        coarse = sum(_preview_loss(x, y, scale) for x, y, scale in zip(
+            output.coarse, _coarse_targets(target), (4, 16), strict=True,
+        ))
         low, high = (0.5, 0.15) if output.tier < 2 else (0.15, 0.5)
         intermediate = _spectral(output.intermediate, target, low=low, high=high)
         full = _spectral(output.full, target, low=0.15, high=0.5)
