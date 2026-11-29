@@ -10,6 +10,7 @@ from statistics import median
 from time import perf_counter
 
 import torch
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -32,14 +33,24 @@ def _summarize(run: Callable[[], Timing], frames: int, repeats: int, device: tor
 
 
 def _run_fast(model, source, tier, blocks, device) -> Timing:
-    cache = model.new_cache()
+    from fast_hd import PyrAdapTok, TemporalStateCache
+
+    pyramid = isinstance(model, PyrAdapTok)
+    enc = TemporalStateCache() if pyramid else model.new_cache()
+    dec = TemporalStateCache()
     steps = [torch.cuda.Event(enable_timing=True) for _ in range(2 * blocks + 1)]
     start = perf_counter()
     steps[0].record()
     for i in range(blocks):
-        packed = model.encode_block(source, tier, cache)
+        packed = model.encode_block(source, tier, enc)
         steps[2 * i + 1].record()
-        pixels = model.decode_block(packed)
+        if pyramid:
+            decoded = model.decode_block(packed, dec)
+            enc, dec = packed.cache, decoded.cache
+            pixels = decoded.reconstruction
+            del decoded
+        else:
+            pixels = model.decode_block(packed)
         steps[2 * i + 2].record()
         del packed, pixels
     torch.cuda.synchronize(device)
@@ -51,29 +62,43 @@ def _run_fast(model, source, tier, blocks, device) -> Timing:
     )
 
 
-def _fast_rows(args, device, dtype) -> tuple[dict, ...]:
-    from fast_hd import FastHDAdapTok, FastHDConfig
+def _fast_rows(args, device, dtype, pyramid: bool) -> tuple[dict, ...]:
+    from fast_hd import FastHDAdapTok, FastHDConfig, PyrAdapTok, PyramidConfig
 
-    config = FastHDConfig.from_yaml(args.config)
-    tiers = tuple(sorted(set(config.tiers if args.tiers is None else args.tiers) | {config.tiers[-1]}))
-    for tier in tiers:
-        config.require_tier(tier)
-    model = FastHDAdapTok(config)
+    model: FastHDAdapTok | PyrAdapTok
+    compile_modules: tuple[torch.nn.Module, ...]
+    if pyramid:
+        pyr_config = PyramidConfig.from_yaml(args.config)
+        model = PyrAdapTok(pyr_config)
+        counts = model.token_counts(tuple(args.size))
+        stream_tiers = dict(zip(counts, range(len(counts)), strict=True))
+        warmup = max(args.warmup, 2)
+        compile_modules = model.encoder, model.decoder
+    else:
+        config = FastHDConfig.from_yaml(args.config)
+        model = FastHDAdapTok(config)
+        counts = config.tiers
+        stream_tiers = {tier: tier for tier in counts}
+        warmup = max(args.warmup, config.max_window_blocks + 1)
+        compile_modules = model.stem, model.visual_encoder, model.decoder, model.upsampler
+    tiers = tuple(sorted(set(counts if args.tiers is None else args.tiers) | {counts[-1]}))
+    if any(tier not in stream_tiers for tier in tiers):
+        raise ValueError(f"--tiers expects token counts from {counts}")
     if args.checkpoint is not None:
         model.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
     model = model.to(device=device, dtype=dtype).eval()
     if args.compile:
-        # Compile the fixed-shape spatial work. The latent history length changes as the cache fills.
-        for module in (model.stem, model.visual_encoder, model.decoder, model.upsampler):
+        for module in compile_modules:
             module.compile(fullgraph=True, dynamic=False)
     source = torch.rand((1, 3, BLOCK, *args.size), device=device, dtype=dtype)
     rows = []
     for tier in tiers:
-        _run_fast(model, source, tier, max(args.warmup, config.max_window_blocks + 1), device)
+        stream_tier = stream_tiers[tier]
+        _run_fast(model, source, stream_tier, warmup, device)
         for frames in args.frames:
 
             def run():
-                return _run_fast(model, source, tier, frames // BLOCK, device)
+                return _run_fast(model, source, stream_tier, frames // BLOCK, device)
 
             row = _summarize(run, frames, args.repeats, device)
             rows.append({"tier": tier, **row})
@@ -211,6 +236,8 @@ def main() -> None:
     torch.set_num_threads(4)
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
+    arch = None if args.baseline_only else yaml.safe_load(args.config.read_text()).get("arch")
+    pyramid = arch == "v2_pyr_adaptok"
     metadata = {
         "gpu": torch.cuda.get_device_name(device),
         "size": args.size,
@@ -219,12 +246,12 @@ def main() -> None:
         "repeats": args.repeats,
         "compiled": args.compile,
         "seed": args.seed,
-        "model": "official_adaptok" if args.baseline_only else "fast_hd_adaptok",
+        "model": "official_adaptok" if args.baseline_only else arch or "fast_hd_adaptok",
         "weights": "loaded from a state_dict" if args.checkpoint is not None else "randomly initialized",
     }
     baseline = _load_baseline(args.baseline, metadata)
     with torch.cuda.device(device), torch.inference_mode():
-        rows = _official_rows(args, device, dtype) if args.baseline_only else _fast_rows(args, device, dtype)
+        rows = _official_rows(args, device, dtype) if args.baseline_only else _fast_rows(args, device, dtype, pyramid)
     if args.baseline_only:
         metadata["weights"] = "frozen official checkpoint"
     encoded = json.dumps({**metadata, "rows": rows}, indent=2) + "\n"
