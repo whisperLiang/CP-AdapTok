@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch.nn import functional as F
 
-from fast_hd import FastHDAdapTok, FastHDConfig, RouterState
+from fast_hd import FastHDAdapTok, FastHDConfig, FastHDOutput, MatryoshkaSpectralLoss, RouterState
 from fast_hd.attention import AsymmetricEncoder, WindowBlock
 from fast_hd.cache import StreamingKVCache
 from fast_hd.quantization import BSQ, FSQ, VQ
@@ -271,3 +271,108 @@ def test_bad_input_does_not_advance_stream_state():
     with pytest.raises(ValueError, match="one tier per block"):
         model.encode(x, (64, 128))
     assert len(cache) == 0 and router.previous is None
+
+
+@torch.inference_mode()
+def test_short_tier_ignores_haar_high_bands_and_long_tier_penalizes_them():
+    model = _model(max_tokens_per_block=256).eval()
+    x = torch.zeros(1, 3, 4, 32, 32)
+    checkerboard = (torch.arange(32) % 2).float() * 2 - 1
+    prediction = x + 0.1 * checkerboard
+    objective = MatryoshkaSpectralLoss(lpips_weight=0)
+    short = FastHDOutput(prediction, model.encode(x, 128))
+    long = FastHDOutput(prediction, model.encode(x, 256))
+    torch.testing.assert_close(objective(short, x), torch.tensor(0.0), rtol=0, atol=0)
+    assert objective(long, x).item() > 0.1
+
+
+@pytest.mark.parametrize("quantizer", ["fsq", "bsq"])
+def test_two_optimizer_steps_train_all_parameters_and_backpropagate_through_retained_history(quantizer):
+    torch.manual_seed(10)
+    model = _model(quantizer=quantizer, max_tokens_per_block=256).train()
+    objective = MatryoshkaSpectralLoss(lpips_weight=0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    x = torch.rand(2, 3, 12, 35, 51)
+    for budgets in ((64, 256, 128), (128, 64, 256)):
+        optimizer.zero_grad(set_to_none=True)
+        output = model(x, budgets)
+        earlier, = torch.autograd.grad(output.reconstruction[:, :, 4:8].sum(), output.blocks[0].values,
+                                       retain_graph=True)
+        assert earlier.isfinite().all() and earlier.abs().sum() > 0
+        loss = objective(output, x)
+        assert loss.isfinite()
+        loss.backward()
+        for name, param in model.named_parameters():
+            assert param.grad is not None and param.grad.isfinite().all(), name
+        optimizer.step()
+
+    sampled = model(x)
+    assert all(block.num_tokens in model.config.tiers for block in sampled.blocks)
+    assert all(block.router_distortion is not None for block in sampled.blocks)
+
+
+@pytest.mark.gpu
+def test_real_lpips_has_gradients_in_bf16_training():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    pytest.importorskip("lpips")
+    torch.manual_seed(11)
+    model = _model(max_tokens_per_block=256).cuda().train()
+    x = torch.rand(1, 3, 8, 64, 64, device="cuda")
+    objective = MatryoshkaSpectralLoss().cuda().train()
+    perceptual = []
+    handle = objective.perceptual.register_forward_hook(lambda _, __, output: perceptual.append(output))
+    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        output = model(x, (64, 256))
+        loss = objective(output, x)
+    loss.backward()
+    handle.remove()
+    assert len(perceptual) == 1 and perceptual[0].isfinite().all()
+    assert all(p.grad is not None and p.grad.isfinite().all() for p in model.parameters())
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize("downsample", [16, 32])
+@torch.inference_mode()
+def test_1080p_16_frame_auto_padding_and_crop(downsample):
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    torch.manual_seed(12)
+    model = FastHDAdapTok(FastHDConfig(spatial_downsample=downsample)).to("cuda", torch.bfloat16).eval()
+    x = torch.rand(1, 3, 16, 1080, 1920, device="cuda", dtype=torch.bfloat16)
+    stem, _ = model.stem(x[:, :, :4])
+    assert stem.shape[-2:] == (1088 // downsample, 1920 // downsample)
+    result = model(x, 64)
+    assert result.reconstruction.shape == x.shape
+    assert result.reconstruction.isfinite().all()
+    assert [block.num_tokens for block in result.blocks] == [64] * 4
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@torch.inference_mode()
+def test_1080p_streaming_peak_memory_plateaus_past_the_cache_window():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    torch.manual_seed(13)
+    model = FastHDAdapTok().to("cuda", torch.bfloat16).eval()
+    x = torch.rand(1, 3, 4, 1080, 1920, device="cuda", dtype=torch.bfloat16)
+    tier = 1024
+
+    def peak(block_count):
+        cache = StreamingKVCache(4)
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+        for _ in range(block_count):
+            block = model.encode_block(x, tier, cache)
+            pixels = model.decode_block(block)
+            assert pixels.shape == x.shape
+            del pixels, block
+        torch.cuda.synchronize()
+        assert len(cache) == 4 and cache.num_tokens == 4 * tier
+        return torch.cuda.max_memory_allocated()
+
+    _ = peak(6)
+    short, long = peak(4), peak(32)
+    assert long <= short + 8 * 2**20, (short, long)
