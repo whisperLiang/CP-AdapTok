@@ -11,6 +11,8 @@ PHT-Tok 沿用官方 DCVC-UF HT-S 的八帧 P-Chunk 分析。发送端和接收�
 | [原版 AdapTok](results/adaptok/acceptance.json) | 官方预训练模型的两种原生 1080p 分块重建。报告 Token 和质量，序列化字节字段为 `null` |
 | [HLA-Tok-UF-V2 D1](results/hla_tok_uf_v2/final_verdict.json) | 冻结的单帧 Base 因果基线，使用原报告正式选择的 Seed 2 E0 |
 
+Fast-HD AdapTok 提供独立的四帧流式视频分词器和嵌套前缀档位。 [接口、训练与 1080p 基准](docs/fast_hd_adaptok.md)
+
 ## 开始
 
 初始化两个官方子模块，然后按复现说明安装锁定的环境、准备官方权重和数据清单、构建 CUDA 扩展。新评估使用 Validation 或冻结的 Train Calibration，Test 保持封存。 [安装与资产准备](docs/reproduction.md#准备)
