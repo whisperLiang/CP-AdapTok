@@ -3,6 +3,8 @@ import torch
 from torch.nn import functional as F
 
 from fast_hd.attention import AsymmetricEncoder, WindowBlock
+from fast_hd.cache import StreamingKVCache
+from fast_hd.quantization import BSQ, FSQ, VQ
 from fast_hd.stem import CausalWaveletConvDecoder, CausalWaveletConvEncoder, haar2d
 
 
@@ -77,3 +79,35 @@ def test_query_groups_inside_a_tier_cannot_read_later_groups():
     visual[:, -1, -1] += torch.randn(32)
     distant_change = torch.cat(encoder(visual, 64, None), dim=1)
     assert not torch.equal(perturbed[:, :64], distant_change)
+
+
+@pytest.mark.parametrize("kind", ["fsq", "bsq", "vq"])
+def test_quantizers_roundtrip_codes_and_pass_ste_gradients(kind):
+    torch.manual_seed(4)
+    quantizer = {"fsq": lambda: FSQ((8, 5, 3, 3)), "bsq": lambda: BSQ(4), "vq": lambda: VQ(4, 32)}[kind]()
+    x = torch.randn(2, 19, 4, requires_grad=True)
+    result = quantizer(x)
+    torch.testing.assert_close(quantizer.dequantize(result.codes), result.values, rtol=0, atol=0)
+    assert result.codes.dtype == torch.long
+    assert result.codes.min() >= 0 and result.codes.max() < quantizer.codebook_size
+    assert quantizer.utilization(result.codes)["used"] == result.codes.unique().numel()
+    (result.values.sum() + result.loss).backward()
+    assert torch.isfinite(x.grad).all() and x.grad.abs().sum() > 0
+    if kind == "vq":
+        assert torch.isfinite(quantizer.codebook.weight.grad).all()
+
+
+def test_cache_evicts_whole_blocks_and_keeps_streams_independent():
+    first, second = StreamingKVCache(2), StreamingKVCache(2)
+    assert first.read() is None and second.read() is None
+    for count in (2, 4, 8):
+        keys = torch.full((1, 2, count, 4), float(count))
+        first.append((keys, -keys))
+    keys, values = first.read()
+    assert len(first) == 2 and first.num_tokens == 12
+    assert keys[0, 0, :, 0].tolist() == [4.0] * 4 + [8.0] * 8
+    torch.testing.assert_close(values, -keys, rtol=0, atol=0)
+    assert len(second) == 0
+    first.clear()
+    assert len(first) == first.num_tokens == 0
+    assert first.read() is None
