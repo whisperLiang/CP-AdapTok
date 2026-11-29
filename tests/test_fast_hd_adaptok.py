@@ -1,10 +1,14 @@
+from itertools import product
+
 import pytest
 import torch
 from torch.nn import functional as F
 
+from fast_hd import FastHDAdapTok, FastHDConfig, RouterState
 from fast_hd.attention import AsymmetricEncoder, WindowBlock
 from fast_hd.cache import StreamingKVCache
 from fast_hd.quantization import BSQ, FSQ, VQ
+from fast_hd.routing import allocate_tiers
 from fast_hd.stem import CausalWaveletConvDecoder, CausalWaveletConvEncoder, haar2d
 
 
@@ -111,3 +115,159 @@ def test_cache_evicts_whole_blocks_and_keeps_streams_independent():
     first.clear()
     assert len(first) == first.num_tokens == 0
     assert first.read() is None
+
+
+@pytest.mark.parametrize("budget", [192, 399, 448, 768, 2048])
+def test_discrete_ipal_matches_exhaustive_global_optimum(budget):
+    tiers = (64, 128, 256)
+    losses = torch.tensor([[9.0, 7.0, 0.0], [8.0, 1.0, 0.5], [8.0, 7.0, 1.0]])
+    chosen = allocate_tiers(losses, tiers, budget)
+
+    def cost(plan):
+        return sum(float(losses[i, tiers.index(n)]) for i, n in enumerate(plan))
+
+    assert len(chosen) == 3 and sum(chosen) <= budget
+    assert cost(chosen) == min(cost(plan) for plan in product(tiers, repeat=3) if sum(plan) <= budget)
+
+
+def test_discrete_ipal_rejects_infeasible_budget_and_nonfinite_scores():
+    scores = torch.zeros(2, 2)
+    with pytest.raises(ValueError, match="budget"):
+        allocate_tiers(scores, (64, 128), 127)
+    scores[1, 0] = float("nan")
+    with pytest.raises(ValueError, match="finite"):
+        allocate_tiers(scores, (64, 128), 128)
+
+
+def _model(**kwargs):
+    return FastHDAdapTok(FastHDConfig(width=32, heads=4, window_size=4, **kwargs))
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@torch.inference_mode()
+def test_fp32_early_exit_matches_every_full_prefix_and_skips_tail_queries(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    torch.manual_seed(5)
+    model = _model().to(device).eval()
+    x = torch.rand(1, 3, 4, 48, 72, device=device)
+    previous = torch.rand_like(x)
+    counts = []
+    handle = model.encoder.layers[0].cross.q.register_forward_hook(
+        lambda _module, _inputs, output: counts.append(output.size(1))
+    )
+    for tier in model.config.tiers:
+        cache = model.new_cache()
+        model.encode_block(previous, 64, cache)
+        counts.clear()
+        short = model.encode_block(x, tier, cache)
+        assert sum(counts) == tier
+        assert cache.num_tokens == 64 + tier
+
+        cache.clear()
+        model.encode_block(previous, 64, cache)
+        full = model.encode_block(x, model.config.tiers[-1], cache)
+        torch.testing.assert_close(short.values, full.values[:, :tier], atol=1e-5, rtol=1e-4)
+        torch.testing.assert_close(short.codes, full.codes[:, :tier], rtol=0, atol=0)
+    handle.remove()
+
+
+@torch.inference_mode()
+def test_previous_retained_prefix_changes_the_next_block():
+    torch.manual_seed(6)
+    model = _model(max_tokens_per_block=256).eval()
+    x, y = torch.rand(2, 3, 4, 49, 67).split(1)
+    short_history, long_history = model.new_cache(), model.new_cache()
+    short = model.encode_block(x, 64, short_history)
+    long = model.encode_block(x, 256, long_history)
+    assert short_history.num_tokens == 64 and long_history.num_tokens == 256
+    torch.testing.assert_close(short.values, long.values[:, :64], rtol=0, atol=0)
+    short_next = model.encode_block(y, 64, short_history)
+    long_next = model.encode_block(y, 64, long_history)
+    assert not torch.equal(short_next.codes, long_next.codes)
+    torch.testing.assert_close(model.decode_codes(long.codes[:, :64], long.output_size), model.decode_block(short))
+
+
+@torch.inference_mode()
+def test_strict_temporal_causality_end_to_end():
+    torch.manual_seed(7)
+    model = _model(max_tokens_per_block=256).eval()
+    x = torch.rand(1, 3, 12, 45, 71)
+    noisy = x.clone()
+    noisy[:, :, 8:] = torch.randn_like(noisy[:, :, 8:])
+    budgets = (64, 128, 256)
+    original, changed = model(x, budgets), model(noisy, budgets)
+    for a, b in zip(original.blocks[:2], changed.blocks[:2], strict=True):
+        assert (a.values - b.values).abs().max().item() == 0
+        assert torch.equal(a.codes, b.codes)
+    assert (original.reconstruction[:, :, :8] - changed.reconstruction[:, :, :8]).abs().max().item() == 0
+    assert not torch.equal(original.blocks[-1].codes, changed.blocks[-1].codes)
+
+
+@pytest.mark.parametrize(
+    ("device", "dtype", "atol"),
+    [
+        ("cpu", torch.float32, 1e-4),
+        pytest.param("cuda", torch.float32, 1e-4, marks=pytest.mark.gpu),
+        pytest.param("cuda", torch.bfloat16, 1e-2, marks=pytest.mark.gpu),
+    ],
+)
+@torch.inference_mode()
+def test_streaming_matches_full_clip_with_variable_tiers_and_partial_tail(device, dtype, atol):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    torch.manual_seed(8)
+    model = _model(max_tokens_per_block=256).to(device=device, dtype=dtype).eval()
+    x = torch.rand(1, 3, 15, 37, 77, device=device, dtype=dtype)
+    budgets = (64, 256, 128, 64)
+    full = model(x, budgets)
+    cache = StreamingKVCache(max_window_blocks=4)
+    reconstructions = []
+    for frames, tier, expected in zip(x.split(4, dim=2), budgets, full.blocks, strict=True):
+        block = model.encode_block(frames, tier, cache)
+        torch.testing.assert_close(block.codes, expected.codes, rtol=0, atol=0)
+        torch.testing.assert_close(block.values, expected.values, rtol=0, atol=atol)
+        reconstructions.append(model.decode_codes(block.codes, block.output_size, block.frames))
+    assert len(cache) == 4 and cache.num_tokens == sum(budgets)
+    reconstruction = torch.cat(reconstructions, dim=2)
+    assert reconstruction.shape == x.shape
+    torch.testing.assert_close(reconstruction, full.reconstruction, rtol=0, atol=atol)
+
+
+@torch.inference_mode()
+def test_online_routing_precedes_transformer_and_offline_reencodes_selected_tiers():
+    torch.manual_seed(9)
+    model = _model(max_tokens_per_block=256).eval()
+    x = torch.rand(1, 3, 12, 51, 69)
+    trace = []
+    route_hook = model.router.register_forward_pre_hook(lambda _module, inputs: trace.append(inputs[1]))
+    encoder_hook = model.encoder.register_forward_pre_hook(lambda _module, inputs: trace.append(inputs[1]))
+    streamed = list(model.stream(x.split(4, dim=2)))
+    route_hook.remove()
+    encoder_hook.remove()
+    assert trace[0] is None and trace[2].shape == (1, model.config.width)
+    assert tuple(trace[1::2]) == tuple(block.num_tokens for block, _ in streamed)
+    online = model(x)
+    for (block, _), equivalent in zip(streamed, online.blocks, strict=True):
+        torch.testing.assert_close(block.codes, equivalent.codes, rtol=0, atol=0)
+
+    budget = 448
+    plan = allocate_tiers(model.score_tiers(x), model.config.tiers, budget)
+    selected = model.encode_offline(x, budget)
+    assert tuple(block.num_tokens for block in selected) == plan
+    for block, expected in zip(selected, model.encode(x, plan), strict=True):
+        torch.testing.assert_close(block.codes, expected.codes, rtol=0, atol=0)
+
+
+@torch.inference_mode()
+def test_bad_input_does_not_advance_stream_state():
+    model = _model(max_tokens_per_block=128).eval()
+    cache, router = model.new_cache(), RouterState()
+    x = torch.zeros(1, 3, 4, 31, 33)
+    with pytest.raises(ValueError, match="tier"):
+        model.encode_block(x, 65, cache, router_state=router)
+    with pytest.raises(ValueError, match="4 frames"):
+        model.encode_block(x.repeat(1, 1, 2, 1, 1), 64, cache)
+    with pytest.raises(ValueError, match="one tier per block"):
+        model.encode(x, (64, 128))
+    assert len(cache) == 0 and router.previous is None

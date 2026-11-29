@@ -33,12 +33,17 @@ class Quantizer(nn.Module):
 
 
 class _PackedQuantizer(Quantizer):
+    levels: Tensor
+    strides: Tensor
+
     def __init__(self, levels: tuple[int, ...]):
         super().__init__()
+        if not levels or any(type(level) is not int or level < 2 for level in levels):
+            raise ValueError("each dimension needs at least two integer levels")
         self.dim = len(levels)
         self.codebook_size = math.prod(levels)
-        if not levels or min(levels) < 2 or self.codebook_size > torch.iinfo(torch.long).max:
-            raise ValueError("each dimension needs at least two levels and packed codes must fit int64")
+        if self.codebook_size > torch.iinfo(torch.long).max:
+            raise ValueError("packed codes must fit int64")
         self.register_buffer("levels", torch.tensor(levels, dtype=torch.long), persistent=False)
         strides = tuple(accumulate((1, *levels[:-1]), mul))
         self.register_buffer("strides", torch.tensor(strides, dtype=torch.long), persistent=False)
@@ -73,7 +78,7 @@ class BSQ(_PackedQuantizer):
     """Binary spherical quantization with unit-norm code vectors."""
 
     def __init__(self, dim: int = 16):
-        if not 2 <= dim <= 62:
+        if type(dim) is not int or not 2 <= dim <= 62:
             raise ValueError("BSQ dim must be in [2, 62]")
         super().__init__((2,) * dim)
         self.scale = dim ** -0.5

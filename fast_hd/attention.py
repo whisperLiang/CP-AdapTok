@@ -10,6 +10,12 @@ from torch.nn import functional as F
 KV = tuple[Tensor, Tensor]
 
 
+def split_kv(projected: Tensor, heads: int) -> KV:
+    b, n, channels = projected.shape
+    k, v = projected.reshape(b, n, 2, heads, channels // (2 * heads)).unbind(2)
+    return k.transpose(1, 2), v.transpose(1, 2)
+
+
 def concatenate_kv(parts: Sequence[KV]) -> KV:
     if len(parts) == 1:
         return parts[0]
@@ -48,9 +54,7 @@ class Attention(nn.Module):
         return self.q(x).reshape(b, n, self.heads, self.head_dim).transpose(1, 2)
 
     def keys_values(self, x: Tensor) -> KV:
-        b, n, _ = x.shape
-        k, v = self.kv(x).reshape(b, n, 2, self.heads, self.head_dim).unbind(2)
-        return k.transpose(1, 2), v.transpose(1, 2)
+        return split_kv(self.kv(x), self.heads)
 
     def attend(self, q: Tensor, kv: KV, mask: Tensor | None = None) -> Tensor:
         result = F.scaled_dot_product_attention(q, *kv, attn_mask=mask)
@@ -81,6 +85,9 @@ def _unpartition(x: Tensor, b: int, h: int, w: int, window: int) -> Tensor:
 
 
 class WindowBlock(nn.Module):
+    cos: Tensor
+    sin: Tensor
+
     def __init__(self, dim: int, heads: int, window: int, shift: bool):
         super().__init__()
         self.window = window

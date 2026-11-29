@@ -1,0 +1,15 @@
+model_type: fast_hd_adaptok
+spatial_downsample: 32
+width: 128
+heads: 4
+depth: 2
+window_size: 8
+group_size: 64
+max_tokens_per_block: 1024
+tiers: [64, 128, 256, 512, 1024]
+max_window_blocks: 4
+quantizer: fsq
+fsq_levels: [8, 8, 8, 5, 5, 5]
+quantizer_dim: 16
+vq_codebook_size: 8192
+router_rate_penalty: 0.15

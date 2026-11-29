@@ -16,7 +16,7 @@ dev = ["pytest", "pytest-cov", "mypy", "ruff", "radon"]
 codec-bench = "benchmarks.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["pht_tok*", "baselines*", "common*", "benchmarks*"]
+include = ["pht_tok*", "baselines*", "common*", "benchmarks*", "fast_hd*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -31,7 +31,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.mypy]
 python_version = "3.12"
 explicit_package_bases = true
-files = ["pht_tok", "baselines", "common", "benchmarks"]
+files = ["pht_tok", "baselines", "common", "benchmarks", "fast_hd"]
 mypy_path = "$MYPY_CONFIG_FILE_DIR/types"
 ignore_missing_imports = true
 exclude = ["^third_party/", "^\\.build/"]
