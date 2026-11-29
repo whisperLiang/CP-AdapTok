@@ -2,6 +2,7 @@ import pytest
 import torch
 from torch.nn import functional as F
 
+from fast_hd.attention import AsymmetricEncoder, WindowBlock
 from fast_hd.stem import CausalWaveletConvDecoder, CausalWaveletConvEncoder, haar2d
 
 
@@ -45,3 +46,34 @@ def test_causal_stem_and_upsampler_have_block_local_temporal_receptive_fields():
     y = upsample(e, x.shape[-2:])
     new_y = upsample(new_e, x.shape[-2:])
     torch.testing.assert_close(y[:, :, :4], new_y[:, :, :4], rtol=0, atol=0)
+
+
+@torch.no_grad()
+def test_shifted_windows_connect_neighbors_without_wrapping_edges():
+    torch.manual_seed(2)
+    regular = WindowBlock(32, 4, 4, shift=False).eval()
+    shifted = WindowBlock(32, 4, 4, shift=True).eval()
+    grid = torch.randn(1, 7, 16, 32)
+    changed = grid.clone()
+    changed[:, 3, 3] += torch.randn(32)
+    regular_before, regular_after = regular(grid), regular(changed)
+    torch.testing.assert_close(regular_before[:, :, 4:], regular_after[:, :, 4:], rtol=0, atol=0)
+
+    before, after = shifted(regular_before), shifted(regular_after)
+    assert (before[:, :, 4] - after[:, :, 4]).abs().max().item() > 0
+    torch.testing.assert_close(before[:, :, 6:], after[:, :, 6:], rtol=0, atol=0)
+
+
+@torch.no_grad()
+def test_query_groups_inside_a_tier_cannot_read_later_groups():
+    torch.manual_seed(3)
+    encoder = AsymmetricEncoder(32, 4, 2, (64, 128, 256), 64).eval()
+    visual = torch.rand(1, 5, 7, 32)
+    original = torch.cat(encoder(visual, 256, None), dim=1)
+    encoder.queries[192:].add_(torch.randn_like(encoder.queries[192:]))
+    perturbed = torch.cat(encoder(visual, 256, None), dim=1)
+    torch.testing.assert_close(original[:, :192], perturbed[:, :192], rtol=0, atol=0)
+    assert not torch.equal(original[:, 192:], perturbed[:, 192:])
+    visual[:, -1, -1] += torch.randn(32)
+    distant_change = torch.cat(encoder(visual, 64, None), dim=1)
+    assert not torch.equal(perturbed[:, :64], distant_change)
