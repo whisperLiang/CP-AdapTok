@@ -80,6 +80,11 @@ def test_query_groups_inside_a_tier_cannot_read_later_groups():
     perturbed = torch.cat(encoder(visual, 256, None), dim=1)
     torch.testing.assert_close(original[:, :192], perturbed[:, :192], rtol=0, atol=0)
     assert not torch.equal(original[:, 192:], perturbed[:, 192:])
+    encoder.queries[191].add_(torch.randn_like(encoder.queries[191]))
+    peer_changed = torch.cat(encoder(visual, 256, None), dim=1)
+    torch.testing.assert_close(perturbed[:, :128], peer_changed[:, :128], rtol=0, atol=0)
+    assert not torch.equal(perturbed[:, 128], peer_changed[:, 128])
+    assert not torch.equal(perturbed[:, 192:], peer_changed[:, 192:])
     visual[:, -1, -1] += torch.randn(32)
     distant_change = torch.cat(encoder(visual, 64, None), dim=1)
     assert not torch.equal(perturbed[:, :64], distant_change)
@@ -185,14 +190,52 @@ def test_previous_retained_prefix_changes_the_next_block():
     short_next = model.encode_block(y, 64, short_history)
     long_next = model.encode_block(y, 64, long_history)
     assert not torch.equal(short_next.codes, long_next.codes)
-    torch.testing.assert_close(model.decode_codes(long.codes[:, :64], long.output_size), model.decode_block(short))
+    torch.testing.assert_close(
+        model.decode_codes(long.codes[:, :64], long.output_size), model.decode_block(short)
+    )
 
 
 @torch.inference_mode()
-def test_strict_temporal_causality_end_to_end():
+def test_decoder_only_projects_retained_tokens_and_refines_longer_prefixes():
+    torch.manual_seed(14)
+    model = _model().eval()
+    x = torch.rand(1, 3, 4, 40, 69)
+    block = model.encode_block(x, 1024)
+    reads = []
+    refinement = []
+    hooks = [
+        layer.kv.register_forward_pre_hook(lambda _, args: reads.append(args[0].size(1)))
+        for layer in model.decoder.cross
+    ]
+    hooks.extend(
+        window.register_forward_pre_hook(lambda _, args: refinement.append(args[0].shape[1:3]))
+        for window in model.decoder.windows
+    )
+    passes = []
+    for tier in model.config.tiers:
+        reads.clear()
+        refinement.clear()
+        result = model.decode_codes(block.codes[:, :tier], block.output_size)
+        assert result.shape == x.shape
+        assert reads == [tier, tier]
+        assert set(refinement) == {(2, 3)}
+        passes.append(len(refinement))
+    for hook in hooks:
+        hook.remove()
+    assert passes == [2, 3, 4, 5, 6]
+
+
+@pytest.mark.parametrize(
+    ("device", "dtype"),
+    [("cpu", torch.float32), pytest.param("cuda", torch.bfloat16, marks=pytest.mark.gpu)],
+)
+@torch.inference_mode()
+def test_strict_temporal_causality_end_to_end(device, dtype):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
     torch.manual_seed(7)
-    model = _model(max_tokens_per_block=256).eval()
-    x = torch.rand(1, 3, 12, 45, 71)
+    model = _model(max_tokens_per_block=256).to(device=device, dtype=dtype).eval()
+    x = torch.rand(1, 3, 12, 45, 71, device=device, dtype=dtype)
     noisy = x.clone()
     noisy[:, :, 8:] = torch.randn_like(noisy[:, :, 8:])
     budgets = (64, 128, 256)
@@ -293,11 +336,12 @@ def test_two_optimizer_steps_train_all_parameters_and_backpropagate_through_reta
     objective = MatryoshkaSpectralLoss(lpips_weight=0)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
     x = torch.rand(2, 3, 12, 35, 51)
-    for budgets in ((64, 256, 128), (128, 64, 256)):
+    for budgets in ((64, 64, 64), (128, 64, 256)):
         optimizer.zero_grad(set_to_none=True)
         output = model(x, budgets)
-        earlier, = torch.autograd.grad(output.reconstruction[:, :, 4:8].sum(), output.blocks[0].values,
-                                       retain_graph=True)
+        (earlier,) = torch.autograd.grad(
+            output.reconstruction[:, :, 4:8].sum(), output.blocks[0].values, retain_graph=True
+        )
         assert earlier.isfinite().all() and earlier.abs().sum() > 0
         loss = objective(output, x)
         assert loss.isfinite()

@@ -18,12 +18,32 @@ def _default_tiers(group_size: int, maximum: int) -> tuple[int, ...]:
     return (*tiers, maximum)
 
 
+def _require_positive_int(value: int, name: str) -> None:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} must be a positive integer")
+
+
+def _resolve_tiers(group_size: int, tiers: tuple[int, ...], maximum: int | None) -> tuple[int, ...]:
+    _require_positive_int(group_size, "group_size")
+    if maximum is None:
+        maximum = tiers[-1] if tiers else 1024
+    _require_positive_int(maximum, "max_tokens_per_block")
+    if maximum % group_size:
+        raise ValueError("max_tokens_per_block must be a multiple of group_size")
+    resolved = tuple(tiers) if tiers else _default_tiers(group_size, maximum)
+    validate_tiers(resolved, group_size)
+    if resolved[-1] != maximum:
+        raise ValueError("last tier must equal max_tokens_per_block")
+    return resolved
+
+
 @dataclass(frozen=True)
 class FastHDConfig:
     spatial_downsample: int = 32
     width: int = 128
     heads: int = 4
     depth: int = 2
+    decoder_depth: int = 6
     window_size: int = 8
     group_size: int = 64
     max_tokens_per_block: int | None = None
@@ -37,33 +57,29 @@ class FastHDConfig:
 
     def __post_init__(self) -> None:
         self._validate_architecture()
-        if type(self.group_size) is not int or self.group_size <= 0:
-            raise ValueError("group_size must be a positive integer")
-        maximum = self.max_tokens_per_block
-        if maximum is None:
-            maximum = self.tiers[-1] if self.tiers else 1024
-        if type(maximum) is not int or maximum < self.group_size or maximum % self.group_size:
-            raise ValueError("max_tokens_per_block must be a positive multiple of group_size")
-
-        tiers = tuple(self.tiers) if self.tiers else _default_tiers(self.group_size, maximum)
-        validate_tiers(tiers, self.group_size)
-        if tiers[-1] != maximum:
-            raise ValueError("last tier must equal max_tokens_per_block")
+        tiers = _resolve_tiers(self.group_size, self.tiers, self.max_tokens_per_block)
         object.__setattr__(self, "tiers", tiers)
-        object.__setattr__(self, "max_tokens_per_block", maximum)
+        object.__setattr__(self, "max_tokens_per_block", tiers[-1])
         object.__setattr__(self, "fsq_levels", tuple(self.fsq_levels))
 
     def _validate_architecture(self) -> None:
-        if type(self.spatial_downsample) is not int or self.spatial_downsample not in (16, 32):
+        for name in (
+            "spatial_downsample",
+            "width",
+            "heads",
+            "depth",
+            "decoder_depth",
+            "window_size",
+            "max_window_blocks",
+        ):
+            _require_positive_int(getattr(self, name), name)
+        if self.spatial_downsample not in (16, 32):
             raise ValueError("spatial_downsample must be 16 or 32")
-        dimensions = (self.width, self.heads, self.depth, self.window_size)
-        if any(type(size) is not int or size < 1 for size in dimensions) or self.width % (4 * self.heads):
-            raise ValueError("width must be a positive multiple of 4 * heads, with positive depth and window")
+        if self.width % (4 * self.heads):
+            raise ValueError("width must be a multiple of 4 * heads")
         if self.quantizer not in ("fsq", "bsq", "vq"):
             raise ValueError("quantizer must be fsq, bsq or vq")
-        if type(self.max_window_blocks) is not int or self.max_window_blocks < 1:
-            raise ValueError("max_window_blocks must be a positive integer")
-        if not math.isfinite(self.router_rate_penalty) or self.router_rate_penalty < 0:
+        if not 0 <= self.router_rate_penalty < math.inf:
             raise ValueError("router_rate_penalty must be finite and nonnegative")
 
     @classmethod

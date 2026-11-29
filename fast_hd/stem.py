@@ -41,8 +41,13 @@ class CausalConvBlock(nn.Module):
         self.time_stride = time_stride
         self.spatial_stride = spatial_stride
         self.depthwise = nn.Conv3d(
-            channels, channels, 3, stride=(time_stride, spatial_stride, spatial_stride),
-            padding=(0, 1, 1), groups=channels, bias=False,
+            channels,
+            channels,
+            3,
+            stride=(time_stride, spatial_stride, spatial_stride),
+            padding=(0, 1, 1),
+            groups=channels,
+            bias=False,
         )
         self.pointwise = nn.Conv3d(channels, out, 1)
         self.skip = nn.Identity() if channels == out else nn.Conv3d(channels, out, 1, bias=False)
@@ -51,7 +56,7 @@ class CausalConvBlock(nn.Module):
         # A stride-two output is timestamped at the last frame of its two-frame cell.
         step_t, step_s = self.time_stride, self.spatial_stride
         left_padded = F.pad(x, (0, 0, 0, 0, 3 - step_t, 0))
-        residual = x[:, :, step_t - 1::step_t, ::step_s, ::step_s]
+        residual = x[:, :, step_t - 1 :: step_t, ::step_s, ::step_s]
         return F.silu(self.pointwise(self.depthwise(left_padded)) + self.skip(residual))
 
 
@@ -59,10 +64,12 @@ class CausalWaveletConvEncoder(nn.Module):
     def __init__(self, channels: int, width: int, spatial_downsample: int):
         super().__init__()
         self.spatial_downsample = spatial_downsample
-        self.blocks = nn.Sequential(*(
-            CausalConvBlock(src, dst, time_stride, 2)
-            for src, dst, time_stride in _stage_shapes(channels, width, spatial_downsample)
-        ))
+        self.blocks = nn.Sequential(
+            *(
+                CausalConvBlock(src, dst, time_stride, 2)
+                for src, dst, time_stride in _stage_shapes(channels, width, spatial_downsample)
+            )
+        )
 
     def forward(self, x: Tensor, measure_energy: bool = False) -> tuple[Tensor, Tensor | None]:
         h, w = x.shape[-2:]
@@ -90,9 +97,9 @@ class CausalWaveletConvDecoder(nn.Module):
     def __init__(self, channels: int, width: int, spatial_downsample: int):
         super().__init__()
         stages = _stage_shapes(channels, width, spatial_downsample)
-        self.blocks = nn.Sequential(*(
-            CausalUpsampleBlock(dst, src, time_scale) for src, dst, time_scale in reversed(stages)
-        ))
+        self.blocks = nn.Sequential(
+            *(CausalUpsampleBlock(dst, src, time_scale) for src, dst, time_scale in reversed(stages))
+        )
 
     def forward(self, features: Tensor, output_size: tuple[int, int]) -> Tensor:
         h, w = output_size

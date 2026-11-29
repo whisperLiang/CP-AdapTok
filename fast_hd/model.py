@@ -51,14 +51,16 @@ class FastHDAdapTok(nn.Module):
         self.config = config or FastHDConfig()
         c = self.config
         self.stem = CausalWaveletConvEncoder(3, c.width, c.spatial_downsample)
-        self.visual_encoder = nn.Sequential(*(
-            WindowBlock(c.width, c.heads, c.window_size, shift=bool(i % 2)) for i in range(c.depth)
-        ))
+        self.visual_encoder = nn.Sequential(
+            *(WindowBlock(c.width, c.heads, c.window_size, shift=bool(i % 2)) for i in range(c.depth))
+        )
         self.encoder = AsymmetricEncoder(c.width, c.heads, c.depth, c.tiers, c.group_size)
         self.quantizer = self._make_quantizer()
         self.to_codes = nn.Linear(c.width, self.quantizer.dim)
         self.history_projection = nn.Linear(self.quantizer.dim, 2 * c.width)
-        self.decoder = AsymmetricDecoder(c.width, c.heads, c.depth, c.window_size, self.quantizer.dim, c.tiers[-1])
+        self.decoder = AsymmetricDecoder(
+            c.width, c.heads, c.decoder_depth, c.window_size, self.quantizer.dim, c.tiers
+        )
         self.upsampler = CausalWaveletConvDecoder(3, c.width, c.spatial_downsample)
         self.router = TemporalTierRouter(c.width, c.tiers, c.router_rate_penalty)
         self.scorer = TierScorer(c.width, self.quantizer.dim, c.tiers[-1])
@@ -92,7 +94,11 @@ class FastHDAdapTok(nn.Module):
         return tuple(self.config.require_tier(tier) for tier in active_tokens)
 
     def _route(
-        self, features: Tensor, energy: Tensor | None, tier: int | None, state: RouterState | None,
+        self,
+        features: Tensor,
+        energy: Tensor | None,
+        tier: int | None,
+        state: RouterState | None,
     ) -> _Route:
         if energy is None and state is None and tier is not None:
             return _Route(tier, None, None)
@@ -114,8 +120,18 @@ class FastHDAdapTok(nn.Module):
             loss = sum(part.loss * part.codes.size(1) for part in parts) / codes.size(1)
         return Quantized(values, codes, loss)
 
+    def _remember(self, cache: StreamingKVCache | None, values: Tensor) -> None:
+        if cache is None:
+            return
+        key, value = split_kv(self.history_projection(values), self.config.heads)
+        cache.append((key, value) if self.training else (key.detach(), value.detach()))
+
     def _encode(
-        self, x: Tensor, tier: int | None, cache: StreamingKVCache | None, state: RouterState | None,
+        self,
+        x: Tensor,
+        tier: int | None,
+        cache: StreamingKVCache | None,
+        state: RouterState | None,
         score_all: bool = False,
     ) -> EncodedBlock:
         _, _, frames, h, w = x.shape
@@ -132,32 +148,39 @@ class FastHDAdapTok(nn.Module):
             scored = self.config.tiers if score_all else (route.tier,)
             scores = self.scorer(torch.cat(segments, dim=1), tokens.values, scored)
 
-        if cache is not None:
-            key, value = split_kv(self.history_projection(tokens.values), self.config.heads)
-            cache.append((key, value) if self.training else (key.detach(), value.detach()))
+        self._remember(cache, tokens.values)
         if state is not None:
             state.previous = route.summary
-        return EncodedBlock(tokens.values, tokens.codes, (h, w), frames, tokens.loss, route.distortion, scores)
+        return EncodedBlock(
+            tokens.values, tokens.codes, (h, w), frames, tokens.loss, route.distortion, scores
+        )
 
     def encode_block(
-        self, x: Tensor, active_tokens: int | None = None, kv_cache: StreamingKVCache | None = None,
-        *, router_state: RouterState | None = None,
+        self,
+        x: Tensor,
+        active_tokens: int | None = None,
+        kv_cache: StreamingKVCache | None = None,
+        *,
+        router_state: RouterState | None = None,
     ) -> EncodedBlock:
         """Encode at most four frames and commit only the retained quantized prefix."""
         self._validate_video(x)
         if x.size(2) > BLOCK_FRAMES:
             raise ValueError("encode_block accepts at most 4 frames")
-        tier, = self._budgets(1, active_tokens)
+        (tier,) = self._budgets(1, active_tokens)
         return self._encode(x, tier, kv_cache, router_state)
 
-    def _encode_clip(self, x: Tensor, active_tokens: Budget, score_all: bool = False) -> tuple[EncodedBlock, ...]:
+    def _encode_clip(
+        self, x: Tensor, active_tokens: Budget, score_all: bool = False
+    ) -> tuple[EncodedBlock, ...]:
         self._validate_video(x)
         blocks = x.split(BLOCK_FRAMES, dim=2)
         budgets = self._budgets(len(blocks), active_tokens)
         state = RouterState() if self.training or None in budgets else None
         cache = self.new_cache()
         return tuple(
-            self._encode(block, tier, cache, state, score_all) for block, tier in zip(blocks, budgets, strict=True)
+            self._encode(block, tier, cache, state, score_all)
+            for block, tier in zip(blocks, budgets, strict=True)
         )
 
     def encode(self, x: Tensor, active_tokens: Budget = None) -> tuple[EncodedBlock, ...]:
@@ -170,7 +193,11 @@ class FastHDAdapTok(nn.Module):
         return pixels[:, :, -frames:]
 
     def decode_block(self, block: EncodedBlock) -> Tensor:
-        return self._decode(block.values, block.output_size, block.frames)
+        values = block.values if self.training else self._decode_values(block.codes)
+        return self._decode(values, block.output_size, block.frames)
+
+    def _decode_values(self, codes: Tensor) -> Tensor:
+        return self.quantizer.dequantize(codes).to(self.decoder.query.dtype)
 
     def decode_codes(self, codes: Tensor, output_size: tuple[int, int], frames: int = BLOCK_FRAMES) -> Tensor:
         """Decode stored codes or a valid prefix independently of the encoder and its cache."""
@@ -182,8 +209,7 @@ class FastHDAdapTok(nn.Module):
         codes = codes.to(self.decoder.query.device)
         if bool(((codes < 0) | (codes >= self.quantizer.codebook_size)).any()):
             raise ValueError("code index outside codebook")
-        values = self.quantizer.dequantize(codes).to(self.decoder.query.dtype)
-        return self._decode(values, output_size, frames)
+        return self._decode(self._decode_values(codes), output_size, frames)
 
     def decode(self, blocks: Sequence[EncodedBlock]) -> Tensor:
         return torch.cat(tuple(self.decode_block(block) for block in blocks), dim=2)
@@ -194,7 +220,9 @@ class FastHDAdapTok(nn.Module):
 
     @torch.inference_mode()
     def stream(
-        self, blocks: Iterable[Tensor], active_tokens: int | None = None,
+        self,
+        blocks: Iterable[Tensor],
+        active_tokens: int | None = None,
     ) -> Iterator[tuple[EncodedBlock, Tensor]]:
         """Consume one block at a time, retaining only bounded latent history and a router descriptor."""
         if self.training:
@@ -211,7 +239,9 @@ class FastHDAdapTok(nn.Module):
         if self.training or x.size(0) != 1:
             raise ValueError("offline scoring expects one video in eval mode")
         blocks = self._encode_clip(x, self.config.tiers[-1], score_all=True)
-        return torch.cat(tuple(block.tier_distortions for block in blocks if block.tier_distortions is not None))
+        return torch.cat(
+            tuple(block.tier_distortions for block in blocks if block.tier_distortions is not None)
+        )
 
     @torch.inference_mode()
     def encode_offline(self, x: Tensor, total_tokens: int) -> tuple[EncodedBlock, ...]:

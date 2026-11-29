@@ -3,6 +3,7 @@ spatial_downsample: 32
 width: 128
 heads: 4
 depth: 2
+decoder_depth: 6
 window_size: 8
 group_size: 64
 max_tokens_per_block: 1024

@@ -81,7 +81,7 @@ class BSQ(_PackedQuantizer):
         if type(dim) is not int or not 2 <= dim <= 62:
             raise ValueError("BSQ dim must be in [2, 62]")
         super().__init__((2,) * dim)
-        self.scale = dim ** -0.5
+        self.scale = dim**-0.5
 
     def _values(self, digits: Tensor) -> Tensor:
         return (digits.float() * 2 - 1) * self.scale

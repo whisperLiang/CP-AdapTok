@@ -30,7 +30,11 @@ def _lpips_frames(x: Tensor, max_side: int) -> Tensor:
 
 class MatryoshkaSpectralLoss(nn.Module):
     def __init__(
-        self, *, lpips_weight: float = 0.1, lpips_max_side: int = 256, allocator_weight: float = 0.1,
+        self,
+        *,
+        lpips_weight: float = 0.1,
+        lpips_max_side: int = 256,
+        allocator_weight: float = 0.1,
         patchgan_loss: Callable[[Tensor, Tensor], Tensor] | None = None,
     ):
         super().__init__()
@@ -48,16 +52,24 @@ class MatryoshkaSpectralLoss(nn.Module):
             self.perceptual.eval()
         return self
 
-    def _detail_loss(self, residual: Tensor, prediction: Tensor, target: Tensor, bands: tuple[Tensor, ...]) -> Tensor:
+    def _detail_loss(
+        self, residual: Tensor, prediction: Tensor, target: Tensor, bands: tuple[Tensor, ...]
+    ) -> Tensor:
         detail = torch.stack(tuple(band.abs().mean() for band in bands)).mean()
         loss = residual.abs().mean() + 0.25 * detail
         if self.perceptual is not None:
             predicted_frames = _lpips_frames(prediction, self.lpips_max_side)
             target_frames = _lpips_frames(target, self.lpips_max_side)
             with torch.autocast(prediction.device.type, enabled=False):
-                loss = loss + self.lpips_weight * self.perceptual(
-                    predicted_frames, target_frames, normalize=True,
-                ).mean()
+                loss = (
+                    loss
+                    + self.lpips_weight
+                    * self.perceptual(
+                        predicted_frames,
+                        target_frames,
+                        normalize=True,
+                    ).mean()
+                )
         if self.patchgan_loss is not None:
             loss = loss + self.patchgan_loss(prediction, target)
         return loss
@@ -67,9 +79,12 @@ class MatryoshkaSpectralLoss(nn.Module):
         # By linearity, this is the bandwise difference of the target and reconstruction transforms.
         ll, *details = haar2d(residual)
         low = ll.abs().mean()
-        image = 2 * low if block.num_tokens <= 128 else low + self._detail_loss(
-            residual, prediction, target, tuple(details),
-        )
+        if block.num_tokens <= 128:
+            image = 2 * low
+            if block.frames > 1:
+                image = image + 0.5 * ll.diff(dim=2).abs().mean()
+        else:
+            image = low + self._detail_loss(residual, prediction, target, tuple(details))
         distortion = residual.detach().abs().mean(dim=(1, 2, 3, 4))
         supervision = image.new_zeros(())
         for estimate in (block.router_distortion, block.tier_distortions):
@@ -84,7 +99,11 @@ class MatryoshkaSpectralLoss(nn.Module):
         frame_counts = [block.frames for block in output.blocks]
         losses = (
             block.frames * self._block_loss(block, x, y)
-            for block, x, y in zip(output.blocks, prediction.split(frame_counts, dim=2),
-                                   target.split(frame_counts, dim=2), strict=True)
+            for block, x, y in zip(
+                output.blocks,
+                prediction.split(frame_counts, dim=2),
+                target.split(frame_counts, dim=2),
+                strict=True,
+            )
         )
         return torch.stack(tuple(losses)).sum() / target.size(2)

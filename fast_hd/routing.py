@@ -24,7 +24,9 @@ class TemporalTierRouter(nn.Module):
         self.tiers = tiers
         self.rate_penalty = rate_penalty
         self.register_buffer("rate", torch.tensor(tiers) / tiers[-1], persistent=False)
-        self.mlp = nn.Sequential(nn.Linear(width + 3, width // 2), nn.SiLU(), nn.Linear(width // 2, len(tiers)))
+        self.mlp = nn.Sequential(
+            nn.Linear(width + 3, width // 2), nn.SiLU(), nn.Linear(width // 2, len(tiers))
+        )
 
     def forward(self, current: Tensor, previous: Tensor | None, haar_energy: Tensor) -> Tensor:
         # Pooling commutes with the temporal subtraction. Keep no previous visual grid.
@@ -41,7 +43,9 @@ class TierScorer(nn.Module):
     def __init__(self, width: int, code_dim: int, max_tokens: int):
         super().__init__()
         self.max_tokens = max_tokens
-        self.mlp = nn.Sequential(nn.Linear(width + code_dim + 1, width // 2), nn.SiLU(), nn.Linear(width // 2, 1))
+        self.mlp = nn.Sequential(
+            nn.Linear(width + code_dim + 1, width // 2), nn.SiLU(), nn.Linear(width // 2, 1)
+        )
 
     def forward(self, continuous: Tensor, quantized: Tensor, tiers: tuple[int, ...]) -> Tensor:
         features = torch.cat((continuous.detach(), quantized.detach()), dim=-1)
@@ -60,7 +64,9 @@ def validate_tiers(tiers: tuple[int, ...], group_size: int = 1) -> None:
 
 
 def _best_costs(
-    distortions: np.ndarray, steps: tuple[int, ...], capacity: int,
+    distortions: np.ndarray,
+    steps: tuple[int, ...],
+    capacity: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     choices = np.full((len(distortions), capacity + 1), -1, dtype=np.int32)
     costs = np.full(capacity + 1, np.inf)

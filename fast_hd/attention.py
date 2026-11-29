@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from itertools import pairwise
+from typing import cast
 
 import torch
 from torch import Tensor, nn
@@ -60,14 +61,13 @@ class Attention(nn.Module):
         result = F.scaled_dot_product_attention(q, *kv, attn_mask=mask)
         return self.out(result.transpose(1, 2).flatten(2))
 
-    def forward(self, query: Tensor, context: Tensor) -> Tensor:
-        return self.attend(self.queries(query), self.keys_values(context))
-
 
 class FeedForward(nn.Module):
     def __init__(self, dim: int):
         super().__init__()
-        self.net = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim))
+        self.net = nn.Sequential(
+            nn.LayerNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim)
+        )
 
     def forward(self, x: Tensor) -> Tensor:
         return x + self.net(x)
@@ -75,8 +75,14 @@ class FeedForward(nn.Module):
 
 def _partition(x: Tensor, window: int) -> Tensor:
     b, h, w, d = x.shape
-    return x.reshape(b, h // window, window, w // window, window, d).transpose(2, 3).reshape(
-        -1, window * window, d,
+    return (
+        x.reshape(b, h // window, window, w // window, window, d)
+        .transpose(2, 3)
+        .reshape(
+            -1,
+            window * window,
+            d,
+        )
     )
 
 
@@ -117,11 +123,17 @@ class WindowBlock(nn.Module):
         q = self.attention.queries(x)
         k, v = self.attention.keys_values(x)
         cos, sin = self.cos.to(q.dtype), self.sin.to(q.dtype)
-        refined = self.ffn(windows + self.attention.attend(_rotate(q, cos, sin), (_rotate(k, cos, sin), v), mask))
-        return _unpartition(refined, b, grid.size(1), grid.size(2), self.window)[:, top:top + h, left:left + w]
+        refined = self.ffn(
+            windows + self.attention.attend(_rotate(q, cos, sin), (_rotate(k, cos, sin), v), mask)
+        )
+        return _unpartition(refined, b, grid.size(1), grid.size(2), self.window)[
+            :, top : top + h, left : left + w
+        ]
 
 
-def _group_mask(start: int, length: int, history: int, group_size: int, device: torch.device) -> Tensor | None:
+def _group_mask(
+    start: int, length: int, history: int, group_size: int, device: torch.device
+) -> Tensor | None:
     if length <= group_size:
         return None  # All queries in this segment belong to the same group.
     queries = torch.arange(start, start + length, device=device) // group_size
@@ -170,7 +182,8 @@ class AsymmetricEncoder(nn.Module):
         # Use the same projection, attention and quantization shapes at common tiers.
         segments = tuple(
             self.queries[start:stop].unsqueeze(0).expand(b, -1, -1)
-            for start, stop in self.segments if stop <= active_tokens
+            for start, stop in self.segments
+            if stop <= active_tokens
         )
         for layer in self.layers:
             segments = layer(segments, visual, history)
@@ -178,22 +191,32 @@ class AsymmetricEncoder(nn.Module):
 
 
 class AsymmetricDecoder(nn.Module):
-    def __init__(self, dim: int, heads: int, depth: int, window: int, code_dim: int, max_tokens: int):
+    def __init__(self, dim: int, heads: int, depth: int, window: int, code_dim: int, tiers: tuple[int, ...]):
         super().__init__()
         self.query = nn.Parameter(torch.randn(dim) * 0.02)
-        self.latent_position = nn.Parameter(torch.randn(max_tokens, dim) * 0.02)
+        self.latent_position = nn.Parameter(torch.randn(tiers[-1], dim) * 0.02)
         self.latent_projection = nn.Linear(code_dim, dim)
         self.latent_norm = nn.LayerNorm(dim)
-        self.query_norms = nn.ModuleList(nn.LayerNorm(dim) for _ in range(depth))
-        self.cross = nn.ModuleList(Attention(dim, heads) for _ in range(depth))
-        self.windows = nn.ModuleList(WindowBlock(dim, heads, window, bool(i % 2)) for i in range(depth))
+        base = min(2, depth)
+        self.query_norms = nn.ModuleList(nn.LayerNorm(dim) for _ in range(base))
+        self.cross = nn.ModuleList(Attention(dim, heads) for _ in range(base))
+        self.windows = nn.ModuleList(WindowBlock(dim, heads, window, bool(i)) for i in range(base))
+        # Reuse both window blocks so short-tier training updates all decoder weights.
+        self.depth_by_tier = {
+            n: base + (depth - base) * i // max(1, len(tiers) - 1) for i, n in enumerate(tiers)
+        }
 
     def forward(self, retained: Tensor, size: tuple[int, int]) -> Tensor:
         h, w = size
         b, n, _ = retained.shape
         context = self.latent_norm(self.latent_projection(retained) + self.latent_position[:n])
+        cross = tuple(cast(Attention, layer) for layer in self.cross)
+        keys_values = tuple(layer.keys_values(context) for layer in cross)
         x = (self.query + grid_position(h, w, self.query.numel(), self.query)).expand(b, -1, -1, -1)
-        for norm, cross, window in zip(self.query_norms, self.cross, self.windows, strict=True):
+        for step in range(self.depth_by_tier[n]):
+            i = step % len(cross)
             queries = x.flatten(1, 2)
-            x = window((queries + cross(norm(queries), context)).reshape(b, h, w, -1))
+            attention = cross[i]
+            update = attention.attend(attention.queries(self.query_norms[i](queries)), keys_values[i])
+            x = self.windows[i]((queries + update).reshape(b, h, w, -1))
         return x
