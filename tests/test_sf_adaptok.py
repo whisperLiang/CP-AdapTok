@@ -146,10 +146,13 @@ def test_sf_post_hoc_truncation_zero_drift_across_chunks():
     # Receiver truncates chunk 0 -> tier 0, chunk 1 -> tier 3, chunk 2 -> tier 1 post-hoc!
     trunc_tiers = (0, 3, 1)
     rx_cache = StreamState()
+    rx_full_cache = StreamState()
     direct_enc_cache = StreamState()
     direct_dec_cache = StreamState()
     for pkt, t_idx, ch in zip(full_packets, trunc_tiers, chunks, strict=True):
         trunc = model.truncate_encoded(pkt, tier=t_idx)
+        dec_full = model.decode_block(pkt, cache=rx_full_cache)
+        rx_full_cache = dec_full.cache
         dec_post = model.decode_block(trunc, cache=rx_cache)
         rx_cache = dec_post.cache
 
@@ -161,7 +164,73 @@ def test_sf_post_hoc_truncation_zero_drift_across_chunks():
         assert torch.equal(trunc.codes, enc_dir.codes)
         assert float((dec_post.reconstruction - dec_dir.reconstruction).abs().max().item()) == 0.0
         assert rx_cache.base_ref is not None and enc_dir.cache.base_ref is not None
+        assert rx_full_cache.base_ref is not None and pkt.cache.base_ref is not None
         assert float((rx_cache.base_ref - enc_dir.cache.base_ref).abs().max().item()) == 0.0
+        assert torch.equal(rx_cache.base_ref, rx_full_cache.base_ref)
+        assert torch.equal(rx_cache.base_ref, pkt.cache.base_ref)
+
+
+@torch.inference_mode()
+def test_sf_base_anchor_projector_uses_contiguous_base_slice():
+    torch.manual_seed(21)
+    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    x = _video(128, 192, frames=4)
+    full = model.encode_block(x, tier=model.config.max_tier)
+    base_only = model.truncate_encoded(full, tier=0)
+
+    seen_layouts: list[tuple[bool, tuple[int, ...], tuple[int, ...]]] = []
+    handle = model.anchor_proj.tok_reduce.register_forward_pre_hook(
+        lambda _m, args: seen_layouts.append(
+            (args[0].is_contiguous(), tuple(args[0].shape), tuple(args[0].stride()))
+        )
+    )
+    try:
+        dec_full = model.decode_block(full.packet)
+        dec_base = model.decode_block(base_only.packet)
+    finally:
+        handle.remove()
+
+    assert len(seen_layouts) == 2
+    assert all(is_contig for is_contig, _, _ in seen_layouts)
+    assert seen_layouts[0] == seen_layouts[1]
+    assert dec_full.cache.base_ref is not None and dec_base.cache.base_ref is not None
+    assert torch.equal(dec_full.cache.base_ref, dec_base.cache.base_ref)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for BF16 Base-Anchor drift check")
+@torch.inference_mode()
+def test_sf_base_anchor_zero_drift_cuda_bf16():
+    torch.manual_seed(22)
+    cfg = _tiny_sf_config()
+    model = SFAdapTok(cfg, load_pretrained=False).cuda().eval()
+    chunks = _video(128, 192, frames=12).cuda().split(4, dim=2)
+
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        tx, rx_full, rx_base, rx_var = (StreamState() for _ in range(4))
+        for tier, ch in zip((0, 3, 0), chunks, strict=True):
+            enc = model.encode_block(ch, tier=cfg.max_tier, cache=tx)
+            dec_full = model.decode_block(enc.packet, cache=rx_full)
+            dec_base = model.decode_block(model.truncate_encoded(enc, tier=0).packet, cache=rx_base)
+            dec_var = model.decode_block(model.truncate_encoded(enc, tier=tier).packet, cache=rx_var)
+            assert enc.cache.base_ref is not None and dec_full.cache.base_ref is not None
+            assert dec_base.cache.base_ref is not None and dec_var.cache.base_ref is not None
+            assert torch.equal(enc.cache.base_ref, dec_full.cache.base_ref)
+            assert torch.equal(dec_full.cache.base_ref, dec_base.cache.base_ref)
+            assert torch.equal(dec_full.cache.base_ref, dec_var.cache.base_ref)
+            tx, rx_full, rx_base, rx_var = enc.cache, dec_full.cache, dec_base.cache, dec_var.cache
+
+    model_bf16 = model.to(dtype=torch.bfloat16)
+    tx, rx_full, rx_base = (StreamState() for _ in range(3))
+    for ch in chunks:
+        enc = model_bf16.encode_block(ch.to(dtype=torch.bfloat16), tier=cfg.max_tier, cache=tx)
+        dec_full = model_bf16.decode_block(enc.packet, cache=rx_full)
+        dec_base = model_bf16.decode_block(model_bf16.truncate_encoded(enc, tier=0).packet, cache=rx_base)
+        assert enc.cache.base_ref is not None and dec_full.cache.base_ref is not None
+        assert dec_base.cache.base_ref is not None
+        assert torch.equal(enc.cache.base_ref, dec_full.cache.base_ref)
+        assert torch.equal(dec_full.cache.base_ref, dec_base.cache.base_ref)
+        tx, rx_full, rx_base = enc.cache, dec_full.cache, dec_base.cache
 
 
 @torch.inference_mode()

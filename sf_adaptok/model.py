@@ -61,7 +61,8 @@ class _BaseAnchorLatentProjector(nn.Module):
         bm = base_vals_a.size(0)
         w8 = self.w8
         c_mid = self.width_f8 // 4
-        h = F.silu(self.tok_reduce(base_vals_a[:, : self.k_base])).reshape(bm, -1)
+        base = base_vals_a[:, : self.k_base].contiguous()
+        h = F.silu(self.tok_reduce(base)).reshape(bm, -1)
         grid = self.spatial_map(h).reshape(bm, c_mid, w8, w8)
         win_f8 = self.expand(grid)
         full_f8 = unpartition_windows_2d(win_f8, batch, gh * w8, gw * w8, w8)
