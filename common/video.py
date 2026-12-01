@@ -8,7 +8,6 @@ import numpy as np
 import torch
 
 from common.paths import ROOT
-from third_party.DCVC.src.utils.transforms import ycbcr2rgb
 
 NATIVE_SHAPE = (1080, 1920)
 
@@ -65,7 +64,3 @@ def read_container(spec):
     finally:
         capture.release()
     return frames
-
-
-def restore_rgb(centered_yuv, height, width):
-    return ycbcr2rgb((centered_yuv[..., :height, :width] + 0.5).clamp(0, 1)).clamp(0, 1)

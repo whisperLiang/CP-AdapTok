@@ -8,13 +8,28 @@ from pathlib import Path
 import torch
 
 from common.artifacts import write_csv, write_json
+from common.performance import measured
 
 from .artifacts import concatenate_videos, write_samples, write_video
 from .metrics import aggregate, boundary_mask
-from .profiling import latency_summary, measured
+from .profiling import latency_summary
 from .reconstruction import reconstruct_window
 from .tiling import TileLayout
 from .video_reader import read_input, source_metadata, temporal_windows
+
+
+def warmup(adapter, source, config):
+    count = min(source.get("source_frames", adapter.frame_num), adapter.frame_num)
+    clip, _ = read_input(source["path"], count, fps=source["fps"], raw_yuv=source.get("raw_yuv"), metadata=source)
+    clip = next(temporal_windows(clip, adapter.frame_num)).frames
+    # Real tiles and every budget; warmup is explicitly excluded from all benchmark windows.
+    for _ in range(config["warmup_batches"]):
+        tiles = clip[:, :, :adapter.input_size, :adapter.input_size].permute(1, 0, 2, 3)[None]
+        tiles = tiles.expand(config["tile_batch_size"], -1, -1, -1, -1).contiguous().to(adapter.device)
+        encoded = adapter.encode(tiles)
+        for budget in config["budgets"]:
+            adapter.decode(encoded, budget)
+    torch.cuda.synchronize(adapter.device)
 
 
 def budget_timing(timing, budget, valid_frames, read_ms, write_ms, metrics_ms):

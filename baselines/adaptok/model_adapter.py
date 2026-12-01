@@ -47,11 +47,15 @@ class OfficialAdapter:
         lock = json.loads((ROOT / "configs/baselines/adaptok_checkpoint.json").read_bytes())
         if status.strip() or commit != lock["source_commit"]:
             raise ValueError("official AdapTok must use the clean pinned source")
-        sys.path.insert(0, str(upstream))
-        from models.adaptok import AdapTok
+        # Upstream uses top-level models, utils and datasets imports from its checkout.
+        upstream_path = str(upstream)
+        sys.path.insert(0, upstream_path)
+        try:
+            from models.adaptok import AdapTok
 
-        # Upstream's from_pretrained calls load_state_dict with strict=True by default.
-        self.model = AdapTok.from_pretrained(str(directory))
+            self.model = AdapTok.from_pretrained(str(directory))
+        finally:
+            sys.path.remove(upstream_path)
         self.model.eval()
         self.model.set_vq_eval_deterministic(True)
         self.model.requires_grad_(False)

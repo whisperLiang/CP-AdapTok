@@ -6,8 +6,8 @@ import torch
 from torch import Tensor
 
 from baselines.dcvc_uf.frames import BaseFrame, FrameInfo
+from baselines.dcvc_uf.official import SKIP_THRESHOLD, OfficialAssets
 from baselines.dcvc_uf.units import Unit, pad_indices
-from common.integrity import tensor_digest
 from third_party.DCVC.src.models.image_model import DMCI
 from third_party.DCVC.src.models.video_model_ht import DMC as HT
 from third_party.DCVC.src.models.video_model_ld import DMC as LD
@@ -26,8 +26,6 @@ def restore_native_rgb(yuv: list[Tensor], unit: Unit, height: int, width: int) -
     return ycbcr2rgb(decoded + 0.5).float()
 
 
-
-
 def load_weights(net, path: Path, skip_threshold: float):
     net.eval().requires_grad_(False)
     net.load_state_dict(get_state_dict(path), strict=True)
@@ -36,12 +34,17 @@ def load_weights(net, path: Path, skip_threshold: float):
 
 
 class NativeNetworks:
-    """The same model instances used by the official encode-then-decode loop."""
+    """Own the stock DMCI and LD or HT-S reference state for one endpoint."""
 
-    def __init__(self, weights: Path, variant: str, skip_threshold: float):
-        self.intra = load_weights(DMCI(), weights / "cvpr2026_image.pth.tar", skip_threshold)
-        video = LD() if variant == 'ld' else HT(ModelStructure(variant))
-        self.video = load_weights(video, weights / f"cvpr2026_video_{variant}.pth.tar", skip_threshold)
+    def __init__(self, assets: OfficialAssets, skip_threshold: float = SKIP_THRESHOLD, *, decoding: bool = False):
+        self.intra = load_weights(DMCI(), assets.intra, skip_threshold)
+        video = LD() if assets.variant == "ld" else HT(ModelStructure(assets.variant))
+        self.video = load_weights(video, assets.video, skip_threshold)
+        if decoding:
+            from inference_extensions_cuda import DMCIProxy
+
+            self.intra.proxy = DMCIProxy()
+            self.intra.proxy.set_param(self.intra.add_cdf_to_state_dict(self.intra.state_dict()), skip_threshold)
 
     def encode(self, rgb: Tensor, unit: Unit, qp: int) -> BaseFrame:
         height, width = rgb.shape[-2:]
@@ -66,6 +69,3 @@ class NativeNetworks:
         self.video.clear_dpb()
         self.video.add_ref_feature_from_frame(x, apply_feature_adaptor=False)
         return [x]
-
-    def reference_hash(self, unit: Unit) -> str:
-        return tensor_digest(self.video.proxy.audit_reference(unit.intra or unit.reset))

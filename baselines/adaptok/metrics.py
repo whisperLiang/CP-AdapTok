@@ -1,16 +1,8 @@
 """Full-frame RGB metrics; diagnostic boundary strips do not replace full-frame metrics."""
 
-import math
-
 import torch
 
-from common.metrics import MetricSuite
-
-from .video_reader import file_sha256
-
-
-def psnr(mse):
-    return -10 * math.log10(mse) if mse > 0 else float("inf")
+from common.metrics import MetricSuite, metric_hashes, psnr
 
 
 def boundary_mask(height, width, spacing=128, half_width=2, device="cpu"):
@@ -55,17 +47,10 @@ class FullFrameMetrics:
 
     def manifest(self):
         import importlib.metadata
-        from pathlib import Path
 
-        import DISTS_pytorch
-        import lpips
-
-        paths = [Path(DISTS_pytorch.__file__).with_name("weights.pt"),
-                 Path(lpips.__file__).parent / "weights/v0.1/alex.pth",
-                 Path(lpips.__file__).parent / "weights/v0.1/vgg.pth"]
-        paths += [Path(torch.hub.get_dir()) / "checkpoints" / p for p in ["alexnet-owt-7be5be79.pth", "vgg16-397923af.pth"]]
+        names = ("dists", "lpips_alex_v01", "lpips_vgg_v01", "imagenet_alexnet", "imagenet_vgg16")
         return {"versions": {p: importlib.metadata.version(p) for p in ["lpips", "DISTS-pytorch", "pytorch-msssim"]},
-                "weight_sha256": {str(p): file_sha256(p) for p in paths},
+                "weight_sha256": metric_hashes(names),
                 "lpips_preprocess": "RGB [0,1] -> [-1,1]; LPIPS v0.1 alex and vgg",
                 "dists_preprocess": "RGB [0,1], upstream DISTS internal normalization, CP distributed alpha/beta",
                 "ms_ssim": "pytorch_msssim.ms_ssim(data_range=1, size_average=True)",

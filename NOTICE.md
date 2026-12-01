@@ -1,7 +1,7 @@
 # Attribution
 
-AdapTok (VisionXLab) is used through the pinned upstream source and official pretrained assets. See `third_party/AdapTok/LICENSE`.
+VisionXLab supplies the Original AdapTok model and official pretrained Foundation weights. The source is pinned under `third_party/AdapTok` with its upstream MIT license.
 
-DCVC (Microsoft) supplies the official DMCI, UF LD and UF HT-S implementations. See `third_party/DCVC/LICENSE.txt` and `third_party/DCVC/NOTICE.txt`. The stream helper carries an Apache-2.0 notice credited to InterDigital. Research patches apply only to copies in local build directories.
+Microsoft supplies the official DCVC-UF DMCI, LD and HT-S models. License and notice files are in `third_party/DCVC`. The stream helper also carries an Apache-2.0 notice credited to InterDigital.
 
-The Verizon LTE packet schedule comes from the pinned Mahimahi trace recorded in `results/dcvc_uf/upstream_manifest.json`. The UVG release includes `ShakeNDry_Copyright.txt`.
+The optional public UVG control uses the original ShakeNDry clip. Its provenance and license travel with the dataset.

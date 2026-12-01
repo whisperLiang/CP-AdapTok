@@ -11,21 +11,22 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 
+from baselines.dcvc_uf.official import DELAYS, RESET_INTERVAL, SKIP_THRESHOLD, UPSTREAM, OfficialAssets
 from common.artifacts import write_json
-from third_party.DCVC.src.utils.stream_helper import (
-    NalType,
-    read_header,
-    read_ip_remaining,
-    read_sps_remaining,
-)
+from common.data import require_unsealed_path
+from common.paths import ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
-DCVC = ROOT / "third_party/DCVC"
 QPS = (0, 16, 32, 48, 63)
-DELAYS = {"ld": 1, "hts": 8}
 
 
 def account_stream(raw: bytes, frames: int, fps: float, delay: int) -> dict:
+    from third_party.DCVC.src.utils.stream_helper import (
+        NalType,
+        read_header,
+        read_ip_remaining,
+        read_sps_remaining,
+    )
+
     if not raw or frames < 1 or delay < 1 or not math.isfinite(fps) or fps <= 0:
         raise ValueError("stream and source timing are required")
     data = BytesIO(raw)
@@ -107,16 +108,16 @@ def run(work: Path, weights: Path, sources: dict, models: list[str], repeat: boo
         directory = work / key
         output = directory / "official.json"
         qp_flags = [str(q) for q in qps]
-        command = [sys.executable, str(DCVC / "test_video.py"),
+        command = [sys.executable, str(UPSTREAM / "test_video.py"),
                    "--model_path_i", str(weights / "cvpr2026_image.pth.tar"),
                    "--model_path_p", str(weights / f"cvpr2026_video_{model}.pth.tar"),
                    "--model_structure", model, "--rate_num", str(len(qp_flags)), "--qp_i", *qp_flags, "--qp_p", *qp_flags,
                    "--test_config", str(config_path), "--output_path", str(output),
-                   "--cuda_idx", "0", "-w", "1", "--skip_thres", "0.15", "--force_intra", "0",
-                   "--reset_interval", "128", "--verbose", "2", "--verbose_json", "1", "--calc_ssim", "0",
+                   "--cuda_idx", "0", "-w", "1", "--skip_thres", str(SKIP_THRESHOLD), "--force_intra", "0",
+                   "--reset_interval", str(RESET_INTERVAL), "--verbose", "2", "--verbose_json", "1", "--calc_ssim", "0",
                    "--stream_path", str(directory / "streams")]
         if repeat or not output.exists():
-            subprocess.run(command, cwd=DCVC, check=True, env=os.environ.copy())
+            subprocess.run(command, cwd=UPSTREAM, check=True, env=os.environ.copy())
         runs[model] = summarize_run(output, command, sources, model, dataset, qps)
     return {"sources": sources, "models": runs, "test_pixel_reads": 0, "validation_pixel_reads": 0}
 
@@ -139,7 +140,7 @@ def summarize_run(output: Path, command: list[str], sources: dict, model: str, d
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--work", type=Path, default=ROOT / ".build/pht-tok")
+    parser.add_argument("--work", type=Path, default=ROOT / ".build/dcvc-uf/rd")
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--models", choices=DELAYS, nargs="+", default=list(DELAYS))
@@ -151,11 +152,13 @@ def main() -> None:
     args = parser.parse_args()
     if (args.sources is not None and args.sources < 1) or (args.frames is not None and args.frames < 2):
         parser.error("use at least one source and two frames for an I/P scan")
+    for variant in args.models:
+        OfficialAssets.verify(args.weights, variant)
     qps = tuple(dict.fromkeys(args.qps))
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     if args.uvg:
-        src = args.uvg.resolve()
+        src = require_unsealed_path(args.uvg)
         if src.parent != work / "media" or src.stat().st_size < 129 * 3110400:
             raise ValueError("the locked UVG sample must contain at least 129 complete frames")
         sources = {src.name: {"width": 1920, "height": 1080, "frames": 129, "fps": 120,

@@ -18,13 +18,13 @@ from .artifacts import exclusive_writer
 from .equivalence import check_equivalence
 from .metrics import FullFrameMetrics
 from .model_adapter import DEFAULT_REVISION, ROOT, OfficialAdapter, validate_budget
-from .runner import evaluate_video, prepare_source, summarize_experiment
-from .video_reader import file_sha256, manifest_sources, read_input, source_metadata
+from .runner import evaluate_video, prepare_source, summarize_experiment, warmup
+from .video_reader import file_sha256, manifest_sources, source_metadata
 
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["suite", "evaluate", "verify"])
+    parser.add_argument("command", choices=["suite", "evaluate", "verify", "benchmark"])
     parser.add_argument("--config", default=str(ROOT / "configs/baselines/adaptok.yaml"))
     parser.add_argument("--checkpoint", help="unchanged official local model directory; otherwise pinned Hub snapshot")
     parser.add_argument("--revision", default=None)
@@ -74,29 +74,13 @@ def input_records(args, config):
 
 
 def environment():
-    packages = ["torch", "torchvision", "torchaudio", "numpy", "opencv-python-headless", "transformers", "huggingface-hub", "timm"]
+    packages = ["torch", "torchvision", "numpy", "opencv-python-headless", "transformers", "huggingface-hub", "timm"]
     return {"python": platform.python_version(), "platform": platform.platform(), "cuda_runtime": torch.version.cuda,
             "packages": {p: importlib.metadata.version(p) for p in packages}, "gpu": torch.cuda.get_device_name(),
             "nvidia_smi": subprocess.check_output(["nvidia-smi"], text=True),
             "git_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             "tf32": torch.backends.cuda.matmul.allow_tf32, "autocast": False,
             "measurement_timezone": "Asia/Shanghai", "source_date": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-
-
-def warmup(adapter, source, config):
-    from .video_reader import temporal_windows
-
-    count = min(source.get("source_frames", adapter.frame_num), adapter.frame_num)
-    clip, _ = read_input(source["path"], count, fps=source["fps"], raw_yuv=source.get("raw_yuv"), metadata=source)
-    clip = next(temporal_windows(clip, adapter.frame_num)).frames
-    # Real tiles and every budget; warmup is explicitly excluded from all benchmark windows.
-    for _ in range(config["warmup_batches"]):
-        tiles = clip[:, :, :adapter.input_size, :adapter.input_size].permute(1, 0, 2, 3)[None]
-        tiles = tiles.expand(config["tile_batch_size"], -1, -1, -1, -1).contiguous().to(adapter.device)
-        encoded = adapter.encode(tiles)
-        for budget in config["budgets"]:
-            adapter.decode(encoded, budget)
-    torch.cuda.synchronize(adapter.device)
 
 
 def execute(adapter, evaluator, sources, output, stride, budgets, frames, start, config):
@@ -122,7 +106,12 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     # A process-level exclusive owner prevents competing writers while allowing crash recovery.
     with exclusive_writer(output):
-        run(args, config, output)
+        if args.command == "benchmark":
+            from .benchmark import run_benchmark
+
+            run_benchmark(output, config, input_records(args, config))
+        else:
+            run(args, config, output)
 
 
 def run(args, config, output):

@@ -1,10 +1,8 @@
 """CUDA-synchronized wall measurements and latency percentiles."""
 
-from collections.abc import Iterable
 from time import perf_counter
 from typing import Any
 
-import numpy as np
 import torch
 
 
@@ -16,18 +14,21 @@ def timed(call, *args: Any):
     return result, (perf_counter() - begin) * 1000
 
 
-def timed_cuda(call):
-    start, stop = (torch.cuda.Event(enable_timing=True) for _ in range(2))
-    torch.cuda.synchronize()
+def synchronize(device):
+    if torch.device(device).type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def measured(call, device):
+    synchronize(device)
+    cuda = torch.device(device).type == "cuda"
+    events = [torch.cuda.Event(enable_timing=True) for _ in range(2)] if cuda else None
     begin = perf_counter()
-    start.record()
-    result = call()
-    stop.record()
-    stop.synchronize()
-    return result, (perf_counter() - begin) * 1000, start.elapsed_time(stop)
-
-
-def distribution(values: Iterable[float], label: str) -> dict:
-    array = np.asarray(list(values))
-    return {f"{label}_mean": float(array.mean()), f"{label}_max": float(array.max())} | {
-        f"{label}_p{pct}": float(np.percentile(array, pct)) for pct in (50, 95, 99)}
+    if cuda:
+        events[0].record()
+    value = call()
+    if cuda:
+        events[1].record()
+    synchronize(device)
+    wall_ms = (perf_counter() - begin) * 1000
+    return value, {"wall_ms": wall_ms, "cuda_ms": events[0].elapsed_time(events[1]) if cuda else None}

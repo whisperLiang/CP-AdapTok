@@ -1,29 +1,6 @@
-"""Synchronized wall time and CUDA events; all rates count reconstructed source frames."""
-
-import time
+"""Latency distributions for Original AdapTok tiles and reconstructed frames."""
 
 import numpy as np
-import torch
-
-
-def synchronize(device):
-    if torch.device(device).type == "cuda":
-        torch.cuda.synchronize(device)
-
-
-def measured(call, device):
-    synchronize(device)
-    cuda = torch.device(device).type == "cuda"
-    events = [torch.cuda.Event(enable_timing=True) for _ in range(2)] if cuda else None
-    begin = time.perf_counter()
-    if cuda:
-        events[0].record()
-    value = call()
-    if cuda:
-        events[1].record()
-    synchronize(device)
-    wall_ms = (time.perf_counter() - begin) * 1000
-    return value, {"wall_ms": wall_ms, "cuda_ms": events[0].elapsed_time(events[1]) if cuda else None}
 
 
 def latency_summary(windows):

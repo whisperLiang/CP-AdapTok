@@ -1,16 +1,14 @@
 """Pinned clip plans, shared Validation loader, and export-safe clip selection."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-import cv2
 import torch
 from torch import Tensor
 
 from common.data import AuditedFrames, load_cohort
 from common.paths import ROOT
-from common.video import NATIVE_SHAPE
 
 COHORT = ROOT / "configs/validation_cohort.json"
 PLAN = ROOT / "configs/sequence_manifest.json"
@@ -19,13 +17,6 @@ PLAN = ROOT / "configs/sequence_manifest.json"
 def json_at(path):
     return json.loads(path.read_bytes())
 
-
-def setup(seed=1):
-    torch.manual_seed(seed)
-    torch.set_num_threads(4)
-    cv2.setNumThreads(1)
-    torch.set_float32_matmul_precision("highest")
-    torch.backends.cudnn.allow_tf32 = False
 
 def frozen_data():
     identity = json_at(COHORT)
@@ -53,32 +44,6 @@ class Clip:
              "sha256": selection[i]["sha256"]} for i, index in enumerate(indexes)
         ]}
 
-def source_frame(reader: AuditedFrames, clip: Clip, offset: int) -> torch.Tensor:
-    return transfer(reader.read(clip.split, clip.video, clip.start + offset)[None])
-
-
-def transfer(rgb):
-    return rgb.cuda(non_blocking=True).to(dtype=torch.float32, memory_format=torch.channels_last).div_(255)
-
-
-@dataclass(frozen=True)
-class Source:
-    clip: Clip
-    fps: float
-    rgb: Tensor
-
-def source_clips(reader: AuditedFrames, clips: list[Clip]) -> list[Source]:
-    result = []
-    for clip in clips:
-        spec = reader.catalog(clip.split)[clip.video]
-        if spec["resized"] or tuple(reversed(spec["resolution"])) != NATIVE_SHAPE:
-            raise ValueError(f"{clip.video} must be native 1080p")
-        frames = torch.stack([reader.read(clip.split, clip.video, clip.start + i) for i in range(clip.length)])
-        rgb = frames.cuda().float().div_(255).contiguous(memory_format=torch.channels_last)
-        result.append(Source(clip, spec["fps"], rgb))
-    return result
-
-
 def _check(reader: AuditedFrames, rows: list[dict]) -> list[Clip]:
     clips = [Clip(row["split"], row["video"], row["start"], row["length"]) for row in rows]
     if any(clip.manifest(reader) != row for clip, row in zip(clips, rows, strict=True)):
@@ -101,3 +66,15 @@ def inputs() -> tuple[AuditedFrames, dict[str, list[Clip]]]:
         raise ValueError("Calibration overlaps fitting sources")
     return reader, {"validation": primary, "long": _check(reader, archive["long_validation"]),
                     "fit": fit, "calibration": holdout}
+
+
+def clip_frames(reader: AuditedFrames, clip: Clip) -> list[Tensor]:
+    return [reader.read(clip.split, clip.video, clip.start + i) for i in range(clip.length)]
+
+
+def validation_clip(reader: AuditedFrames, clips: list[Clip], scene: str, frames: int = 16) -> Tensor:
+    """Read the start of one frozen Validation scene as normalized CPU BCTHW RGB."""
+    clip = next((clip for clip in clips if clip.video == f"DAVIS2017:{scene}"), None)
+    if clip is None or not 1 <= frames <= clip.length:
+        raise ValueError(f"invalid Validation scene or excerpt length: {scene}, {frames}")
+    return torch.stack(clip_frames(reader, replace(clip, length=frames)), dim=1)[None].float().div_(255)

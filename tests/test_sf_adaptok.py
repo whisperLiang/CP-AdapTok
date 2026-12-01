@@ -180,6 +180,49 @@ def test_sf_adaptive_allocation_and_ar_sep_roundtrip():
     assert float((dec1.reconstruction - dec2.reconstruction).abs().max().item()) == 0.0
 
 
+@torch.inference_mode()
+def test_sf_ar_rejects_missing_separator_and_incomplete_slice():
+    torch.manual_seed(3)
+    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    video = _video(64, 128, frames=4)
+    encoded = model.encode_adaptive(video, total_tokens=16)
+    ar = model.pack_ar_tokens(encoded)
+    missing_separator = ar[:, :-1]
+    with pytest.raises(ValueError, match="expected at least 2 <SEP>"):
+        model.unpack_ar_tokens(missing_separator, (64, 128))
+    with pytest.raises(ValueError, match="invalid window token length"):
+        model.unpack_ar_tokens(ar[:, 1:], (64, 128))
+
+
+@torch.inference_mode()
+def test_sf_ar_accepts_full_windows_and_rejects_oversized_window():
+    torch.manual_seed(4)
+    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    size = (64, 128)
+    video = _video(*size, frames=4)
+    full = model.encode_adaptive(video, total_tokens=model.token_counts(size)[-1])
+    tokens = model.pack_ar_tokens(full)
+    restored = model.unpack_ar_tokens(tokens, size)
+    assert torch.equal(restored.codes, full.codes)
+    oversized = torch.cat((tokens[:, :model.config.slice_tokens], tokens), dim=1)
+    with pytest.raises(ValueError, match="invalid window token length"):
+        model.unpack_ar_tokens(oversized, size)
+
+
+@torch.inference_mode()
+def test_sf_video_forward_uses_stream_schedule_and_crops_tail():
+    torch.manual_seed(6)
+    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    video = _video(60, 125, frames=7)
+    prefix = model.token_counts((60, 125))[2] + 3
+    streamed = list(model.forward_stream(video.split(4, dim=2), tiers=[0, None], prefix_tokens=[None, prefix]))
+    output = model(video, tiers=[0, None], prefix_tokens=[None, prefix])
+    assert output.reconstruction.shape == video.shape
+    assert [block.packet.frames for block in output.blocks] == [4, 3]
+    assert output.blocks[-1].packet.num_tokens == prefix
+    assert torch.equal(output.reconstruction, torch.cat([part.reconstruction for _, part in streamed], dim=2))
+
+
 def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
     torch.manual_seed(29)
     cfg = _tiny_sf_config()

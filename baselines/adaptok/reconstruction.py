@@ -4,7 +4,8 @@ import time
 
 import torch
 
-from .profiling import measured, synchronize
+from common.performance import measured, synchronize
+
 from .tiling import Stitcher, extract_batches
 
 

@@ -1,4 +1,4 @@
-"""Full-spectrum perceptual-adversarial multi-rate loss and perceptual scorer calibration for SF-AdapTok v5."""
+"""Multi-budget perceptual and adversarial loss, with scorer calibration for SF-AdapTok v5.2."""
 
 import random
 from dataclasses import dataclass

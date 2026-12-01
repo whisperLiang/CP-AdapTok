@@ -1,5 +1,7 @@
 .venv*/
 .build/
+build/
+dist/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -8,11 +10,12 @@ __pycache__/
 htmlcov/
 .ruff_cache/
 *.egg-info/
-checkpoints/*
-!checkpoints/hla_tok_uf_v2/
-results/
+.metrics/
+checkpoints/
+results/*
+!results/sf_adaptok/
+results/sf_adaptok/*
+!results/sf_adaptok/*.json
+!results/sf_adaptok/*.md
 data/*
 !data/manifests/
-!data/traces/
-
-.metrics/

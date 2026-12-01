@@ -5,10 +5,7 @@ manifest: data/manifests/cpat_validation.json
 content_ids: ["DAVIS2017:car-roundabout", "DAVIS2017:dog"]
 frames: 32
 start: 0
-tile_size: 128
-strides: [128, 96]
 padding: reflect
-temporal_frames: 16
 budgets: [512, 1024, 2048]
 tile_batch_size: 4
 warmup_batches: 3

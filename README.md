@@ -1,36 +1,41 @@
-# CP-AdapTok
+# SF-AdapTok
 
-PHT-Tok 是唯一持续研发的方案。项目面向原生 1920×1080 视频，在一次多帧 Chunk 分析后生成真实的渐进字节前缀，接收端按已收到的层增量解码。研究目标是同时提高重建质量、编解码吞吐和动态网络下的可用画质。
+SF-AdapTok v5.2 是本项目维护的视频分词器。它按四帧 Chunk 编解码原生 1920×1080 视频，使用官方 ViT-B Foundation 表示和两级 F8 细节，支持均匀整数 Token 前缀以及按瓦片分配的自适应预算。
 
-PHT-Tok 沿用官方 DCVC-UF HT-S 的八帧 P-Chunk 分析。发送端和接收端各自提交协商的参考层，后续增强只更新当前显示。连续参考缺失时由独立 I 帧恢复。I/P 调度、码流字节账目、动态 QP 对照和按截止时间的分组调度均由可复现评估覆盖。
+| 原生 1080p 档位 | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 每四帧 Chunk 的 Token 数 | 2160 | 4320 | 8640 | 17280 | 34560 | 69120 | 103680 |
 
-| 保留方案 | 用途 |
-| --- | --- |
-| [PHT-Tok](results/pht_tok/final_report.md) | 多帧联合渐进码流。保留 P1 和 P2 实现、真实字节前缀与独立参考测试 |
-| [官方 DCVC-UF LD、HT-S](results/dcvc_uf/calibration.md) | 静态率失真、真实 I/P 码流、H100 性能及动态 QP HT-S 对照 |
-| [原版 AdapTok](results/adaptok/acceptance.json) | 官方预训练模型的两种原生 1080p 分块重建。报告 Token 和质量，序列化字节字段为 `null` |
-| [HLA-Tok-UF-V2 D1](results/hla_tok_uf_v2/final_verdict.json) | 冻结的单帧 Base 因果基线，使用原报告正式选择的 Seed 2 E0 |
+安装核心依赖后，可为编码端和解码端分别维护流式状态。输入使用 `B×3×T×H×W` 浮点 RGB，范围为 `[0, 1]`。每个 Chunk 接受一至四帧。
 
-Fast-HD AdapTok 提供独立的四帧流式视频分词器和嵌套前缀档位。 [接口、训练与 1080p 基准](docs/fast_hd_adaptok.md)
+```python
+import torch
+from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState
 
-## 开始
-
-初始化两个官方子模块，然后按复现说明安装锁定的环境、准备官方权重和数据清单、构建 CUDA 扩展。新评估使用 Validation 或冻结的 Train Calibration，Test 保持封存。 [安装与资产准备](docs/reproduction.md#准备)
-
-```bash
-git submodule update --init
-export CP_ADAPTOK_DATA_ROOT="$PWD/data"
-export PYTHONPATH="$PWD/.build/pht-tok/pht/site:$PWD"
-.venv-native/bin/python -m benchmarks pht-codec \
-  --weights "$PWD/checkpoints" --output .build/examples
+config = SFAdapTokConfig.from_yaml("configs/sf_adaptok_1080p.yaml")
+model = SFAdapTok(config, load_pretrained=False)
+model.load_state_dict(torch.load(checkpoint_path, map_location="cpu", weights_only=True), strict=True)
+model = model.cuda().eval()
+sender, receiver = StreamState(), StreamState()
+with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+    for chunk in video.cuda().split(4, dim=2):
+        encoded = model.encode_block(chunk, tier=3, cache=sender)
+        decoded = model.decode_block(encoded.packet, cache=receiver)
+        sender, receiver = encoded.cache, decoded.cache
+        rgb = decoded.reconstruction
 ```
 
-命令使用冻结的 Calibration 样本生成 I/P 码流，增量解码 P1/P2 各四个前缀，并写出真实字节账本。 [单项评估](docs/reproduction.md#单项评估) · [共同 Validation 与回归](docs/reproduction.md#共同-validation-与回归)
+从仓库根目录安装。评估和测速使用指定的已训练 checkpoint。
 
-## 已验证能力与研究限制
+```bash
+python -m pip install -e '.[train,eval]'
+python -m scripts.train --output .build/sf-adaptok/train-replay
+python -m scripts.evaluate --checkpoint "$SF_PT" --output .build/sf-adaptok/validation
+python -m scripts.benchmark --checkpoint "$SF_PT" --output .build/sf-adaptok/runtime.json
+```
 
-历史 80 个原生 1080p P-Chunk 的 Full 路径等价，连续 16 个 P-Chunk 的独立参考及丢失后 I 帧恢复通过。P1 Full 聚合字节开销最高约 1.99%。原 H100 单卡记录约为编码 434 FPS、解码 282 FPS、串行 171 FPS，均按预加载源、稳态 P-Chunk 折算。
+正式 Validation 由 174 帧原生视频组成。v5.2 权重和 Foundation 权重的 SHA-256、七档离散等价性、H100 配对测速及 Base-Anchor 的实测差异见重构报告。Test 像素读取为 0。 [重构验收](results/sf_adaptok/refactoring_report.md)
 
-PHT-Tok 的研究准入为 **FAIL**，总体研究裁决为 **PARTIAL_PASS**。归档的 QP 32 第二前缀等 PSNR 码率开销约 30.18%。五条动态轨迹上的掉帧惩罚画质分数均未超过动态 QP HT-S。八帧采集在 30 FPS 下还需约 233 ms 的首尾帧间隔，采集、网络和播放等待均须与核心编解码耗时分别统计。
+SF-AdapTok 的前缀契约建立在整数 Token 上。13-bit Payload 由字典大小推得。实际码流字节与静态率失真由官方 DCVC-UF LD 和 HT-S 单独报告。Original AdapTok 提供等 Token 质量与独立编解码性能对照。动态网络收益需要独立的传输实验。
 
-[架构](docs/architecture.md) · [复现](docs/reproduction.md) · [研究历史](docs/research_history.md) · [本轮清理验收](docs/cleanup_report.md)
+[架构与接口](docs/architecture.md) · [安装与复现](docs/reproduction.md) · [第三方声明](NOTICE.md)
