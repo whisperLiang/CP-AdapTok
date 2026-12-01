@@ -12,14 +12,20 @@ from common.data import require_unsealed_path
 from experiments.pht_tok.evaluate import push_prefixes
 
 try:
-    from experiments.pht_tok.replay import Case, Endpoints, exact_tuple, uvg_source
+    from experiments.pht_tok.replay import Case, Endpoints, exact_tuple
+    from experiments.pht_tok.replay import uvg_source as current_uvg_source
 except ModuleNotFoundError as error:
     if error.name != "experiments.pht_tok.replay":
         raise
-    # The same probe also runs with the archived worktree on PYTHONPATH.
-    from experiments.pht_tok.study import uvg_source
+    # Run the same probe with the archived worktree on PYTHONPATH.
+    from experiments.pht_tok.study import uvg_source as archived_uvg_source
 
     from experiments.pht_tok.evaluate import Case, Endpoints, exact_tuple
+
+    uvg_source = archived_uvg_source
+else:
+    uvg_source = current_uvg_source
+
 from pht_tok.bitstream import Mode
 from pht_tok.streaming import network_sizes, select_prefix
 from third_party.DCVC.src.utils.common import set_torch_env

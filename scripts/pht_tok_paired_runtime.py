@@ -99,7 +99,8 @@ def main() -> None:
         parser.error("formal runtime acceptance requires an H100")
     deadline = time.monotonic() + args.wait_seconds
     args.output.mkdir(parents=True, exist_ok=True)
-    attempts, pairs = 0, []
+    attempts = 0
+    pairs: list[dict] = []
     while len(pairs) < args.pairs:
         if time.monotonic() >= deadline:
             raise RuntimeError(f"only {len(pairs)} uncontended pairs completed")
