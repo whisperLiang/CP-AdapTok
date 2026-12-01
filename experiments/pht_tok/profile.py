@@ -11,7 +11,7 @@ from common.artifacts import write_csv, write_json
 from common.inputs import json_at
 from common.paths import ROOT
 from common.performance import distribution, timed
-from experiments.pht_tok.replay import FEATURED_CASES, Case, Endpoints, uvg_source
+from experiments.pht_tok.replay import FEATURED_CASES, Case, Endpoints, experiment_checkpoint, uvg_source
 from pht_tok.config import QP_RANGE
 from third_party.DCVC.src.utils.common import set_torch_env
 
@@ -160,7 +160,7 @@ def runtime_suite(base_weights: Path, ckpt_root: Path, uvg: Path, output: Path,
                   repetitions: int, qp: int, *, diagnostics: bool = False) -> None:
     source = uvg_source(uvg, 129)
     specs = [(f"native_{backend}", base_weights, Case(backend)) for backend in ("hts", "ld")]
-    specs.extend((f"{label}_{backend}_L{layers}", base_weights if label == "a0" else ckpt_root / label,
+    specs.extend((f"{label}_{backend}_L{layers}", experiment_checkpoint(label, backend, base_weights, ckpt_root),
                   Case.progressive(backend, layers)) for label, backend, layers in (
         *(("a0", backend, layers) for backend in ("hts", "ld") for layers in (8, 16)), *FEATURED_CASES,
     ))

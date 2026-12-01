@@ -21,6 +21,7 @@ from experiments.pht_tok.replay import (
     Endpoints,
     Quality,
     Source,
+    experiment_checkpoint,
     load_cohort_sources,
     summarize_quality,
 )
@@ -222,7 +223,7 @@ def progressive_comparison(sources: list[Source], base_weights: Path, checkpoint
             ("a4", "ld", ld_qp, (1, 3, 5, 8)),
         ):
             method = f"{label}_{backend}"
-            weights = base_weights if label == "a0" else checkpoints / label
+            weights = experiment_checkpoint(label, backend, base_weights, checkpoints)
             ep = Endpoints(weights, Case.progressive(backend, 8))
             _, packets, reference = encode_clip(ep, source, qp)
             for stage, (reconstructed, physical_bytes) in decode_clip(ep, packets, stages, reference).items():
@@ -248,7 +249,7 @@ def calibration_comparison(checkpoint: Path, base_weights: Path, checkpoints: Pa
         matched = []
         for label, backend, layers in (("a0", "hts", 8), ("a3", "hts", 16), ("a4", "hts", 8),
                                        ("a3", "ld", 8), ("a4", "ld", 8)):
-            weights = base_weights if label == "a0" else checkpoints / label
+            weights = experiment_checkpoint(label, backend, base_weights, checkpoints)
             ep = Endpoints(weights, Case.progressive(backend, layers))
             for source in sources:
                 scene = source.name.split(":")[-1]

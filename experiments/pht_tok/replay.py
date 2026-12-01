@@ -22,7 +22,14 @@ from common.metrics import MetricSuite, metric_hashes
 from common.video import NATIVE_SHAPE
 from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
-from pht_tok.config import NATIVE_FRAMES, RESET_INTERVAL, SKIP_THRESHOLD, CodecConfig
+from pht_tok.config import (
+    NATIVE_FRAMES,
+    PROFILES,
+    RESET_INTERVAL,
+    SKIP_THRESHOLD,
+    CodecConfig,
+    checkpoint_directory,
+)
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb, ycbcr420_to_444_np
 from third_party.DCVC.src.utils.video_reader import YUV420Reader
 
@@ -32,6 +39,13 @@ FEATURED_CASES = (
     ("a3", "hts", 8), ("a3", "hts", 16), ("a3", "ld", 8), ("a3", "ld", 16),
     ("a4", "hts", 8), ("a4", "ld", 8),
 )
+
+
+def experiment_checkpoint(label: str, backend: str, base: Path, bundles: Path) -> Path:
+    if label in ("native", "a0"):
+        return base
+    profile = next((name for name, stage in PROFILES.items() if stage == label), None)
+    return checkpoint_directory(bundles / label, backend, profile)
 
 
 def load_cohort_sources(split: str) -> tuple[list[Source], dict]:

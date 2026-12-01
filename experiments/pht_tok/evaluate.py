@@ -24,6 +24,7 @@ from experiments.pht_tok.replay import (
     aggregate_curves,
     clone_frames,
     exact_tuple,
+    experiment_checkpoint,
     load_cohort_sources,
     native_rd,
     official_encode,
@@ -156,7 +157,7 @@ def push_prefixes(ep, stream, unit, check_receiver=None, *, commit=True):
         if check_receiver is None:
             session.append_bytes(stream.data[previous:end], offset=previous)
         else:
-            cut = previous + (end - previous) * ((unit.start + stage) % 13) // 13
+            cut = previous + (end - previous) * ((unit.start + stage) % 11) // 11
             session.append_bytes(stream.data[previous:cut], offset=previous)
             if session.decode_new_layers() != stage - 1:
                 raise ValueError("incomplete entropy record advanced the prefix")
@@ -511,7 +512,7 @@ def main() -> None:
         if args.ablation:
             matrix.extend((label, backend, 8) for label in ("a0", "stage0", "a1", "a2") for backend in NATIVE_FRAMES)
             matrix.extend((label, backend, 16) for label in ("a0", "a4") for backend in NATIVE_FRAMES)
-        specs = [(label, args.base_weights if label == "a0" else args.ckpt_root / label,
+        specs = [(label, experiment_checkpoint(label, backend, args.base_weights, args.ckpt_root),
                   Case.progressive(backend, layers)) for label, backend, layers in matrix] if not args.official_control else []
     set_torch_env()
     with torch.cuda.stream(torch.cuda.Stream()):

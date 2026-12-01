@@ -18,6 +18,7 @@ from experiments.pht_tok.replay import (
     Quality,
     clone_frames,
     exact_tuple,
+    experiment_checkpoint,
     load_cohort_sources,
 )
 from pht_tok.config import EVALUATION_QPS
@@ -188,7 +189,7 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
     for backend in ("hts", "ld"):
         endpoints.append((f"native_{backend}", Endpoints(base_weights, Case(backend))))
         for label, layers in (("a0", 8), ("a3", 8), ("a3", 16)):
-            weights = base_weights if label == "a0" else ckpt_root / label
+            weights = experiment_checkpoint(label, backend, base_weights, ckpt_root)
             endpoints.append((f"{label}_{backend}_L{layers}", Endpoints(weights, Case.progressive(backend, layers))))
 
 
