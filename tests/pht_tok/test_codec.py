@@ -33,42 +33,42 @@ def test_assemble_preserves_input_order_and_pads_only_the_tail(peers):
     assert torch.equal(assembled[3:], frames[2:3].expand(5, -1, -1, -1))
 
 
-def test_mask_and_precision_incremental_decode_refresh_and_reference_loss(peers):
+@pytest.mark.parametrize(("mode", "k_ref"), [(Mode.MASK_FINE, 4), (Mode.MASK_16, 8)])
+def test_incremental_decode_refresh_and_reference_loss(peers, mode, k_ref):
     tx, rx, frames = peers
     tx.key = rx.key = None
-    for i, mode in enumerate((Mode.MASK, Mode.PRECISION)):
-        start = 4 * i
-        anchor = tx.encode_intra(frames[:1], 32, start)
-        rx.decode_prefix(anchor.data)
-        first = tx.encode_chunk_once(frames[1:9], 32, start + 1, 2, mode=mode)
-        direct = [[image.clone() for image in rx.decode_prefix(first.data[:boundary], commit=False).reconstruct()]
-                  for boundary in first.prefix_boundaries]
-        session = rx.begin_chunk()
-        last = 0
-        for stage, boundary in enumerate(first.prefix_boundaries, 1):
-            session.append_bytes(first.data[last:boundary - 1])
-            assert session.decode_new_layers() == stage - 1
-            session.append_bytes(first.data[boundary - 1:boundary])
-            assert session.decode_new_layers() == stage
-            previous = session.entropy_decodes
-            assert session.decode_new_layers() == stage
-            assert session.entropy_decodes == previous == stage + 1
-            if stage == 2:
-                reference = rx.adapter.reference.digest()
-            if stage >= 2:
-                assert reference == rx.adapter.reference.digest() == tx.adapter.reference.digest()
-            display = session.reconstruct()
-            assert len(display) == 8
-            assert all(torch.equal(a, b) for a, b in zip(display, direct[stage - 1], strict=True))
-            assert session.reconstruct() is display
-            last = boundary
-        second = tx.encode_chunk_once(frames[9:15], 48, start + 2, 2, mode=mode, reset=True)
-        low = rx.decode_prefix(second.data[:second.prefix_boundaries[0]])
-        assert len(low.reconstruct()) == 6
-        assert not low.reference_committed
-        third = tx.encode_chunk_once(frames[9:17], 16, start + 3, 2, mode=mode)
-        with pytest.raises(MissingReference):
-            rx.decode_prefix(third.data)
+    start = 0
+    anchor = tx.encode_intra(frames[:1], 32, start)
+    rx.decode_prefix(anchor.data)
+    first = tx.encode_chunk_once(frames[1:9], 32, start + 1, k_ref, mode=mode)
+    direct = [[image.clone() for image in rx.decode_prefix(first.data[:boundary], commit=False).reconstruct()]
+              for boundary in first.prefix_boundaries]
+    session = rx.begin_chunk()
+    last = 0
+    for stage, boundary in enumerate(first.prefix_boundaries, 1):
+        session.append_bytes(first.data[last:boundary - 1])
+        assert session.decode_new_layers() == stage - 1
+        session.append_bytes(first.data[boundary - 1:boundary])
+        assert session.decode_new_layers() == stage
+        previous = session.entropy_decodes
+        assert session.decode_new_layers() == stage
+        assert session.entropy_decodes == previous == stage + 1
+        if stage == k_ref:
+            reference = rx.adapter.reference.digest()
+        if stage >= k_ref:
+            assert reference == rx.adapter.reference.digest() == tx.adapter.reference.digest()
+        display = session.reconstruct()
+        assert len(display) == 8
+        assert all(torch.equal(a, b) for a, b in zip(display, direct[stage - 1], strict=True))
+        assert session.reconstruct() is display
+        last = boundary
+    second = tx.encode_chunk_once(frames[9:15], 48, start + 2, k_ref, mode=mode, reset=True)
+    low = rx.decode_prefix(second.data[:second.prefix_boundaries[0]])
+    assert len(low.reconstruct()) == 6
+    assert not low.reference_committed
+    third = tx.encode_chunk_once(frames[9:17], 16, start + 3, k_ref, mode=mode)
+    with pytest.raises(MissingReference):
+        rx.decode_prefix(third.data)
 
 
 def test_one_encoder_call_and_chunk_causality_with_shared_backing_storage(peers):

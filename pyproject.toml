@@ -9,7 +9,7 @@ requires-python = ">=3.10"
 dependencies = ["torch", "numpy", "PyYAML", "Pillow", "scipy", "opencv-python-headless"]
 
 [project.optional-dependencies]
-eval = ["lpips", "pytorch-msssim", "DISTS-pytorch"]
+eval = ["lpips", "pytorch-msssim", "DISTS-pytorch", "matplotlib"]
 dev = ["pytest", "pytest-cov", "mypy", "ruff", "radon"]
 
 [project.scripts]
@@ -17,7 +17,11 @@ codec-bench = "benchmarks.__main__:main"
 pht-tok = "pht_tok.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["pht_tok*", "baselines*", "common*", "benchmarks*", "experiments.pht_tok*"]
+include = [
+    "pht_tok*", "baselines*", "common*", "benchmarks*", "experiments", "experiments.pht_tok",
+    "third_party", "third_party.DCVC", "third_party.DCVC.src", "third_party.DCVC.src.models*",
+    "third_party.DCVC.src.layers*", "third_party.DCVC.src.utils*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

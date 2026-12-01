@@ -18,13 +18,12 @@ from pht_tok.bitstream import (
 
 def make_stream(mode):
     header = ChunkHeader(b"12345678", 8, 0, 0, 1080, 1920, 32, 1, mode, 1, False)
-    records = tuple(bytes([stage]) * (8 + stage) for stage in range(9))
+    records = tuple(bytes([stage]) * (8 + stage) for stage in range(mode.layers + 1))
     return Chunk.pack(header, records), records
 
 
-@pytest.mark.parametrize("mode_name", ["LD_MASK", "MASK_FINE"])
-def test_all_eight_prefixes_reuse_the_complete_stream(mode_name):
-    mode = getattr(Mode, mode_name)
+@pytest.mark.parametrize("mode", [Mode.LD_MASK, Mode.MASK_FINE, Mode.LD_MASK_16, Mode.MASK_16])
+def test_all_prefixes_reuse_the_complete_stream(mode):
     packet, records = make_stream(mode)
     for i, boundary in enumerate(packet.prefix_boundaries):
         prefix = packet.prefix(max_bytes=boundary)
@@ -34,7 +33,7 @@ def test_all_eight_prefixes_reuse_the_complete_stream(mode_name):
         assert reader.append_bytes(prefix[7:]) == records[:i + 2]
         assert reader.at_boundary
         assert reader.header == ChunkHeader.unpack(packet.data[:HEADER_BYTES])
-    assert len(packet.prefix_boundaries) == 8
+    assert len(packet.prefix_boundaries) == mode.layers
 
 
 def test_index_and_dependency_record_mutations_are_rejected():
@@ -71,8 +70,8 @@ def test_partial_input_and_replayed_append_do_not_move_a_boundary():
 
 
 def test_pht1_refresh_is_byte_stable_and_v2_geometry_is_backend_specific():
-    header = ChunkHeader(b"12345678", 8, 0, 0, 1080, 1920, 32, 8, Mode.MASK, 1, False)
-    assert header.pack()[:4] == b"PHT1"
+    header = ChunkHeader(b"12345678", 8, 0, 0, 1080, 1920, 32, 8, Mode.MASK_FINE, 1, False)
+    assert header.pack()[:4] == b"PHT2"
     with pytest.raises(ValueError, match="dependencies"):
         replace(header, mode=Mode.LD_MASK)
     anchor = ChunkHeader(b"12345678", 0, NO_REFERENCE, 0, 1080, 1920, 32, 1, Mode.INTRA, 1, False)
@@ -98,3 +97,14 @@ def test_random_truncations_keep_only_complete_entropy_records():
             found.extend(reader.append_bytes(packet.data[offset:next_offset], offset=offset))
             offset = next_offset
         assert tuple(found) == records[:sum(end <= cutoff for end in ends)]
+
+
+@pytest.mark.parametrize("retired_mode", [1, 2])
+def test_retired_progressive_modes_are_rejected_at_the_wire_boundary(retired_mode):
+    from zlib import crc32
+
+    from pht_tok.bitstream import CHECKSUM, HEADER
+
+    header = HEADER.pack(b"PHT1", b"12345678", 8, 0, 0, 1080, 1920, 32, 8, retired_mode, 2)
+    with pytest.raises(CorruptStream):
+        StreamReader().append_bytes(header + CHECKSUM.pack(crc32(header)))

@@ -4,8 +4,8 @@ from pht_tok.bitstream import Chunk, ChunkHeader, CorruptStream, Mode, StreamRea
 
 
 def example():
-    header = ChunkHeader(b"model-id", 9, 8, 1, 1080, 1920, 32, 6, Mode.MASK, 2, True)
-    layers = tuple(b"bytes" * count for count in range(1, 6))
+    header = ChunkHeader(b"model-id", 9, 8, 1, 1080, 1920, 32, 6, Mode.MASK_FINE, 2, True)
+    layers = tuple(b"bytes" * count for count in range(1, 10))
     return Chunk.pack(header, layers), header, layers
 
 

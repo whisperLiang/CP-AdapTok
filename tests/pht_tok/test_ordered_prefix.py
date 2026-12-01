@@ -46,6 +46,7 @@ def test_signed_bank_wide_cdf_table_roundtrip():
     assert np.array_equal(decoded_f16, syms.astype(np.int32))
 
 
+@pytest.mark.gpu
 def test_signed_bank_matches_official_rans_encoder_byte_for_byte():
     weights = os.environ.get("PHT_WEIGHTS")
     if not weights or not torch.cuda.is_available():
@@ -61,10 +62,22 @@ def test_signed_bank_matches_official_rans_encoder_byte_for_byte():
         hyper = flat_nhwc(analysis.hyper).cpu().numpy()
         packed = analysis.packed.cpu().numpy()
         keep = analysis.keep.cpu().numpy()
-        positions = tx.layout.active(keep, 8)
-        grouped = tuple(packed[idx] for idx in positions)
-        tx.entropy.start_mask_encoding(hyper, 32, analysis.hyper.shape[1], grouped)
-        legacy = tx.entropy.finish_mask_encoding()
+        from MLCodec_extensions_cpp import RansEncoder
+
+        positions = tx.layout.plan.active_numpy(keep, 8)
+        channels = analysis.hyper.shape[1]
+
+        def official_record(kind, symbols, *args):
+            writer = RansEncoder()
+            writer.set_entropy_coder_parallel(1)
+            writer.set_cdf(*getattr(tx.entropy, f"{kind}_tables"), int(kind == "y"))
+            writer.reset()
+            getattr(writer, f"encode_{kind}")(symbols, *args)
+            writer.flush()
+            return writer.get_encoded_stream().tobytes()
+
+        legacy = (official_record("z", hyper, 32 * channels, channels),
+                  *(official_record("y", packed[idx]) for idx in positions))
         fast = tx.entropy.bank.encode_masked(
             hyper, 32 * analysis.hyper.shape[1], analysis.hyper.shape[1],
             packed, keep, tx.layout.plan, 8,
@@ -143,3 +156,31 @@ def test_sixteen_layer_dyadic_nesting_and_prefix_mod(backend, mode8, mode16, del
             stock_full = stock_codec.decode(stock_p.data[stock_p.prefix_boundaries[3]:], new_unit=False,
                                             offset=stock_p.prefix_boundaries[3])
             assert torch.equal(full_mod.frames, stock_full.frames)
+
+
+def test_signed_rans_preserves_every_escape_symbol_and_rejects_truncation():
+    official = pytest.importorskip("MLCodec_extensions_cpp")
+    native = pytest.importorskip("pht_entropy_native")
+    cdf = np.array([[0, 45000, 53000, 61000, 65536]], dtype=np.int32)
+    lengths = np.array([5], dtype=np.int32)
+    raw = np.arange(-128, 128, dtype=np.int8)
+    packed = raw.astype(np.int16) * 256
+    index = np.zeros(256, dtype=np.uint8)
+    keep = np.ones(256, dtype=bool)
+    groups = [np.arange(0, 128, dtype=np.int32), np.arange(128, 256, dtype=np.int32)]
+    plan = native.PartitionPlan(groups, 128, 256)
+    bank = native.SignedBank(cdf, lengths, cdf, lengths)
+    dense = np.zeros(256, dtype=np.uint16)
+    payloads = []
+    for active in plan.active_numpy(keep, 8):
+        writer = official.RansEncoder()
+        writer.set_entropy_coder_parallel(1)
+        writer.set_cdf(cdf, lengths, 1)
+        writer.reset()
+        writer.encode_y(packed[active])
+        writer.flush()
+        payloads.append(writer.get_encoded_stream().tobytes())
+    bank.decode_masked_batch(payloads, 0, index, keep, dense, plan, 8)
+    np.testing.assert_array_equal(dense.view(np.float16), raw)
+    with pytest.raises(ValueError, match="invalid or truncated"):
+        bank.decode_masked_batch([payloads[0][:-1]], 0, index, keep, dense, plan, 8)

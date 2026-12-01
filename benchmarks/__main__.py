@@ -5,12 +5,13 @@ import importlib
 import sys
 
 SUITES = {
-    "pht": "experiments.pht_tok.study",
-    "pht-evaluate": "experiments.pht_tok.evaluate",
-    "pht-codec": "experiments.pht_tok.examples",
-    "pht-validation": "experiments.pht_tok.validation",
-    "pht-latency": "experiments.pht_tok.measure",
+    "train": "experiments.pht_tok.train",
+    "evaluate": "experiments.pht_tok.evaluate",
+    "runtime": "experiments.pht_tok.profile",
     "network": "experiments.pht_tok.network",
+    "compare": "experiments.pht_tok.compare",
+    "figures": "experiments.pht_tok.figures",
+    "mutations": "experiments.pht_tok.mutations",
     "dcvc": "baselines.dcvc_uf.evaluate",
     "adaptok": "baselines.adaptok.cli",
     "adaptok-latency": "baselines.adaptok.benchmark",

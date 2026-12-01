@@ -85,7 +85,7 @@ def arguments():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--frames", type=int)
-    parser.add_argument("--layers", type=int, choices=(4, 8, 16))
+    parser.add_argument("--layers", type=int, choices=(8, 16))
     parser.add_argument("--reference-layers", type=int)
     args = parser.parse_args()
     if args.mode == "native" and any(value is not None for value in (args.budget_bytes, args.layers, args.reference_layers, args.profile)):
@@ -117,7 +117,7 @@ def main():
         set_torch_env()
         clip = clip.to(device)
         measured = (run_native(clip, units, checkpoint, settings["skip_threshold"], args) if args.mode == "native"
-                    else run_progressive(clip, units, checkpoint, args))
+                    else run_progressive(clip, units, args.checkpoint, args))
         outputs = list(measured)
     write_outputs(args, fps, outputs)
 

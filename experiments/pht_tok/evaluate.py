@@ -1,10 +1,8 @@
-"""Paired LD / HT-S replay on the frozen native 1080p Validation cohort."""
+"""Evaluate native and progressive rate–distortion on the frozen clip plans."""
 
 import argparse
-import json
-import resource
-from dataclasses import dataclass
-from functools import partial
+import csv
+import random
 from hashlib import sha256
 from pathlib import Path
 
@@ -14,243 +12,82 @@ from scipy.interpolate import PchipInterpolator
 
 from baselines.dcvc_uf.native import NativeNetworks
 from baselines.dcvc_uf.official import NativeNAL
-from baselines.dcvc_uf.units import NativeSchedule
 from common.artifacts import write_csv, write_json
-from common.inputs import inputs, source_clips
 from common.integrity import tensor_digest
-from common.performance import distribution, timed
-from experiments.pht_tok.closed import official_decode, official_encode
-from experiments.pht_tok.study import ROOT, SKIP, Quality, Source, aggregate_curves, ledger_row, uvg_source
-from pht_tok.api import NATIVE_FRAMES
-from pht_tok.bitstream import Mode
-from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
+from common.paths import ROOT
+from experiments.pht_tok.replay import (
+    FEATURED_CASES,
+    Case,
+    Endpoints,
+    Quality,
+    Source,
+    aggregate_curves,
+    clone_frames,
+    exact_tuple,
+    load_cohort_sources,
+    native_rd,
+    official_encode,
+    score_clip,
+    verify_full,
+)
+from pht_tok.codec import PHTDecoder, ReferenceKey, model_identifier
+from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES, QP_RANGE, SKIP_THRESHOLD, mode_for
+from pht_tok.official_adapter import Reference
 from third_party.DCVC.src.utils.common import set_torch_env
-from third_party.DCVC.src.utils.transforms import rgb2ycbcr
-
-SPLIT = {"ld": Mode.LD_MASK, "hts": Mode.MASK_FINE}
-EXPECTED_READS = {"train": 0, "validation": 174, "test": 0}
-STEADY_START = 33  # I plus four eight-frame P chunks, matched across both backends.
 
 
-@dataclass(frozen=True)
-class Case:
-    backend: str
-    mode: Mode | None = None
-    reference: int = 0
-
-    @property
-    def name(self):
-        if self.mode is None:
-            return f"native_{self.backend}"
-        if self.mode == Mode.MASK:
-            return "pht1_hts"
-        return f"pht2_{self.backend}_r{self.reference}"
-
-    def units(self, count):
-        return list(NativeSchedule(NATIVE_FRAMES[self.backend], reset_interval=128).units(count))
-
-
-class Endpoints:
-    def __init__(self, weights, case):
-        build = partial(NativeNetworks, weights, case.backend, SKIP)
-        self.native_tx = build()
-        self.native_rx = build()
-        self.case = case
-        if case.mode is not None:
-            identity = model_identifier(weights, SKIP, case.backend)
-            self.tx = PHTEncoder(build(), identity, backend=case.backend)
-            self.rx = PHTDecoder(build(), identity, backend=case.backend)
-        self.reset()
-
-    def reset(self):
-        self.writer, self.reader = NativeNAL(), NativeNAL()
-        if self.case.mode is not None:
-            self.tx.key = self.rx.key = None
-            self.rx.session = None
-
-    def encode_native(self, source, unit, qp):
-        return official_encode(self.native_tx, source, unit, qp, self.writer)
-
-    def decode_native(self, unit, wire):
-        return official_decode(self.native_rx, unit, wire, self.reader)
-
-    def encode_progressive(self, source, unit, qp):
-        frames = source.yuv[unit.start:unit.start + unit.valid]
-        if unit.intra:
-            return self.tx.encode_intra(frames, qp, unit.start)
-        return self.tx.encode_chunk_once(frames, qp, unit.start, self.case.reference,
-                                         mode=self.case.mode, reset=unit.reset)
-
-    def decode_progressive(self, payload):
-        return self.rx.decode_prefix(payload).reconstruct()
+def load_official_64pt_envelope(backend: str, profile: str = "official") -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Load 64-point Calibration envelope from results/dcvc_uf/native_rd.csv for exact equal-quality rate interpolation."""
+    csv_path = ROOT / "results/dcvc_uf/native_rd.csv"
+    envelopes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    with csv_path.open(newline="") as f:
+        all_rows = [r for r in csv.DictReader(f) if r["model"] == backend and r["profile"] == profile]
+    if not all_rows:
+        with csv_path.open(newline="") as f:
+            all_rows = [r for r in csv.DictReader(f) if r["model"] == backend]
+    for metric, sign in (("global_psnr", 1.0), ("lpips", -1.0), ("dists", -1.0)):
+        pts = [(sign * float(r["quality"]), float(r["actual_mbps"])) for r in all_rows if r["metric"] == metric]
+        if len(pts) < 4:
+            continue
+        pts.sort(key=lambda t: t[0])
+        # Keep strictly monotone frontier in quality -> log(rate)
+        qx: list[float] = []
+        lr: list[float] = []
+        for q_val, mbps in pts:
+            if not qx or q_val > qx[-1] + 1e-9:
+                qx.append(q_val)
+                lr.append(float(np.log(mbps)))
+        if len(qx) >= 4:
+            envelopes[metric] = (np.array(qx), np.array(lr))
+    return envelopes
 
 
-def validation_sources():
-    reader, plans = inputs()
-    clips = source_clips(reader, plans["validation"])
-    if reader.counts != EXPECTED_READS:
-        raise RuntimeError("Validation pixel reads differ from the frozen 174-frame cohort")
-    return [Source(x.clip.video, x.fps, x.rgb, rgb2ycbcr(x.rgb).half() - 0.5) for x in clips], reader.counts
+def equal_quality_extra_rate_percent(
+    native_curves: list[dict], cand_row: dict, metric: str, calib_env: dict | None = None
+) -> float | None:
+    sign = -1.0 if metric in ("lpips", "dists") else 1.0
+    target_q = sign * float(cand_row[metric])
+    cand_mbps = float(cand_row["mbps"])
 
+    if calib_env and metric in calib_env:
+        qx_arr, lr_arr = calib_env[metric]
+    else:
+        pts = sorted((sign * float(r[metric]), float(np.log(float(r["mbps"])))) for r in native_curves)
+        qx_l: list[float] = []
+        lr_l: list[float] = []
+        for q_v, l_v in pts:
+            if not qx_l or q_v > qx_l[-1] + 1e-9:
+                qx_l.append(q_v)
+                lr_l.append(l_v)
+        if len(qx_l) < 2:
+            return None
+        qx_arr, lr_arr = np.array(qx_l), np.array(lr_l)
 
-def clone_frames(frames, unit, source):
-    h, w = source.yuv.shape[-2:]
-    return [frame[..., :h, :w].clone() for frame in frames[:unit.valid]]
-
-
-def score_clip(source, units, physical, images, qp, method, stage, quality):
-    per_frame = quality.score(source.rgb, images)
-    return [ledger_row(source, unit, qp, method, stage, size,
-                       per_frame[unit.start:unit.start + unit.valid])
-            for unit, size in zip(units, physical, strict=True)]
-
-
-def native_rd(source, endpoints, qp, quality):
-    endpoints.reset()
-    units = endpoints.case.units(len(source.rgb))
-    packets = [endpoints.encode_native(source, u, qp) for u in units]
-    frames = []
-    for unit, packet in zip(units, packets, strict=True):
-        frames.extend(clone_frames(endpoints.decode_native(unit, packet), unit, source))
-    rows = score_clip(source, units, list(map(len, packets)), frames, qp, endpoints.case.name, 1, quality)
-    return rows, [sha256(packet).hexdigest() for packet in packets]
-
-
-def exact_tuple(left, right, label):
-    if not all(torch.equal(a, b) for a, b in zip(left, right, strict=True)):
-        raise ValueError(f"strict comparison failed for {label}")
-
-
-def verify_full(ep, session, source, unit, expected, received):
-    exact_tuple(received, clone_frames(expected, unit, source), "native reconstruction")
-    native_state = ep.native_rx.video.proxy.audit_reference(unit.intra or unit.reset)
-    exact_tuple(ep.rx.adapter.reference.tensors, native_state, "official reference tensors")
-    if not unit.intra:
-        z, y, indexes, keep = ep.native_rx.video.proxy.pht_symbols(False)
-        pz, _, pindexes, pkeep = ep.rx.adapter.proxy.pht_symbols(False)
-        exact_tuple((pz, session.residuals(), pindexes, pkeep), (z, y, indexes, keep),
-                    "physically decoded native integers, indexes and skip mask")
-
-
-def push_prefixes(ep, stream, unit, check_receiver):
-    rx = ep.rx
-    if check_receiver is not None and not unit.intra:
-        check_receiver.key, check_receiver.adapter.reference = rx.key, rx.adapter.reference
-    session = rx.begin_chunk()
-    previous = 0
-    images = []
-    for stage, end in enumerate(stream.prefix_boundaries, 1):
-        if stream.prefix(max_bytes=end) != stream.data[:end]:
-            raise ValueError("legal budget changed physical prefix bytes")
-        if check_receiver is None:
-            session.append_bytes(stream.data[previous:end])
-        else:
-            cut = previous + (end - previous) * ((unit.start + stage) % 13) // 13
-            session.append_bytes(stream.data[previous:cut], offset=previous)
-            if session.decode_new_layers() != stage - 1:
-                raise ValueError("incomplete entropy record advanced the prefix")
-            session.append_bytes(stream.data[previous:cut], offset=previous)
-            session.append_bytes(stream.data[cut:end], offset=cut)
-        if session.decode_new_layers() != stage:
-            raise ValueError("a complete prefix failed to advance exactly one stage")
-        output = session.reconstruct()
-        if check_receiver is not None:
-            independent = check_receiver.decode_prefix(stream.data[:end], commit=False)
-            exact_tuple(output, independent.reconstruct(), "independent versus incremental display")
-        images.append(output)
-        previous = end
-    return session, images
-
-
-def progressive_rd(source, ep, qp, quality, check_receiver=None, native_hashes=None):
-    ep.reset()
-    if check_receiver is not None:
-        check_receiver.key = None
-    case = ep.case
-    units = case.units(len(source.rgb))
-    layers = case.mode.layers
-    sizes, images = [[] for _ in range(layers)], [[] for _ in range(layers)]
-    checks = []
-    for number, unit in enumerate(units):
-        packet = ep.encode_progressive(source, unit, qp)
-        session, display = push_prefixes(ep, packet, unit, check_receiver)
-        exact_tuple(ep.tx.adapter.reference.tensors, ep.rx.adapter.reference.tensors, "independent closed reference")
-        native_bytes = native_sha = None
-        if native_hashes is not None:
-            wire = ep.encode_native(source, unit, qp)
-            native_sha = sha256(wire).hexdigest()
-            if native_sha != native_hashes[number]:
-                raise ValueError("paired native wire changed between independent replays")
-            verify_full(ep, session, source, unit, ep.decode_native(unit, wire), display[-1])
-            native_bytes = len(wire)
-        checks.append({"source": source.name, "qp": qp, "method": case.name, "start": unit.start,
-                       "frames": unit.valid, "intra": unit.intra, "refresh": unit.reset,
-                       "stages": list(packet.prefix_boundaries), "native_bytes": native_bytes,
-                       "native_sha256": native_sha,
-                       "ref_bytes": packet.prefix_boundaries[0 if unit.intra else case.reference - 1],
-                       "wire_sha256": sha256(packet.data).hexdigest(), "header": packet.ledger["header_bytes"],
-                       "record_metadata": packet.ledger["layer_header_bytes"], "payload_sizes": packet.sizes,
-                       "sender_receiver_exact": True, "native_exact": native_bytes is not None,
-                       "independent_prefix_exact": check_receiver is not None})
-        for stage in range(layers):
-            index = 0 if unit.intra else stage
-            sizes[stage].append(packet.prefix_boundaries[index])
-            images[stage].extend(display[index])
-    stages = range(1, layers + 1) if case.reference < layers else (layers,)
-    rows = [row for stage in stages for row in score_clip(
-        source, units, sizes[stage - 1], images[stage - 1], qp, case.name, stage, quality)]
-    return rows, checks
-
-
-def validation(weights, output, qps, backends=tuple(SPLIT)):
-    sources, reads = validation_sources()
-    quality = Quality()
-    rd_rows, checks = [], []
-    for backend in backends:
-        mode = SPLIT[backend]
-        native = Endpoints(weights, Case(backend))
-        equivalent = Endpoints(weights, Case(backend, mode, mode.layers))
-        closed = Endpoints(weights, Case(backend, mode, 1))
-        fresh = PHTDecoder(NativeNetworks(weights, backend, SKIP), closed.tx.model_id, backend=backend)
-        for qp in qps:
-            for source in sources:
-                part = output / "parts" / equivalent.tx.model_id.hex() / f"{backend}-{qp}-{source.name.split(':')[-1]}.json"
-                if part.is_file():
-                    measured = json.loads(part.read_text())
-                else:
-                    rows, hashes = native_rd(source, native, qp, quality)
-                    full_rows, full_checks = progressive_rd(source, equivalent, qp, quality, None, hashes)
-                    preview_rows, preview_checks = progressive_rd(source, closed, qp, quality,
-                                                                  fresh if qp == 32 else None)
-                    measured = {"rd": rows + full_rows + preview_rows, "prefix": full_checks + preview_checks}
-                    write_json(part, measured)
-                rd_rows.extend(measured["rd"])
-                checks.extend(measured["prefix"])
-                print("Validation", backend, qp, source.name, flush=True)
-    validation_reports(output, qps, reads, rd_rows, checks)
-
-
-def validation_reports(output, qps, reads, rd_rows, checks):
-    curves = aggregate_curves(rd_rows)
-    for row in curves:
-        units = sum(item["method"] == row["method"] and item["qp"] == row["qp"] and item["stage"] == row["stage"]
-                    for item in rd_rows)
-        row["bytes_per_frame"] = row["bytes"] / row["frames"]
-        row["bytes_per_coding_unit"] = row["bytes"] / units
-    write_csv(output / "rate_distortion.csv", curves)
-    write_json(output / "validation_units.json", {"reads": reads, "units": rd_rows})
-    write_json(output / "prefix_validation.json", {"reads": reads, "units": checks,
-        "strict_prefix": True, "fragmented_and_duplicate_receive_qp": 32})
-    write_json(output / "native_equivalence.json", {"reads": reads, "fp16_atol": 0, "fp16_rtol": 0,
-        "coding_units": {name: [r for r in checks if r["method"] == f"pht2_{name}_r8"] for name in SPLIT}})
-    references = [{"backend": name, "qp": qp, "mode": method, "coding_units": len(group),
-                   "reference_bytes": sum(r["ref_bytes"] for r in group),
-                   "full_bytes": sum(r["stages"][-1] for r in group),
-                   "exact": all(r["sender_receiver_exact"] for r in group)}
-                  for name in SPLIT for qp in qps for method in (1, 8)
-                  if (group := [r for r in checks if r["method"] == f"pht2_{name}_r{method}" and r["qp"] == qp])]
-    write_json(output / "reference_validation.json", {"aggregates": references, "test_pixel_reads": reads["test"]})
-    write_rd_analysis(output, curves, rd_rows)
+    if not (qx_arr[0] <= target_q <= qx_arr[-1]):
+        return None
+    interp = PchipInterpolator(qx_arr, lr_arr, extrapolate=False)
+    ref_mbps = float(np.exp(interp(target_q)))
+    return float(100.0 * (cand_mbps / ref_mbps - 1.0))
 
 
 def bd(left, right, quality, mode):
@@ -282,32 +119,6 @@ def bd(left, right, quality, mode):
             "matched_midpoint": point}
 
 
-def write_rd_analysis(output, curves, rows):
-    ablation = []
-    analysis = {}
-    for backend, mode in SPLIT.items():
-        native = [r for r in curves if r["method"] == f"native_{backend}"]
-        closed = [r for r in curves if r["method"] == f"pht2_{backend}_r1"]
-        full = [r for r in curves if r["method"] == f"pht2_{backend}_r{mode.layers}"]
-        if not native:
-            continue
-        for n, c in zip(native, full, strict=True):
-            ablation.append({"backend": backend, "qp": n["qp"], "native_bytes": n["bytes"], "full_bytes": c["bytes"],
-                             "full_extra_percent": 100 * (c["bytes"] / n["bytes"] - 1),
-                             "quality_delta_db": c["global_psnr"] - n["global_psnr"]})
-        analysis[backend] = {
-            str(stage): {metric: {"equal_quality_bd_rate_percent": bd(native, points, metric, "rate"),
-                                 "equal_rate_bd_quality": bd(native, points, metric, "quality")}
-                         for metric in ("global_psnr", "lpips", "dists", "ms-ssim")}
-            for stage in range(1, mode.layers + 1)
-            if (points := [r for r in closed if r["stage"] == stage])
-        }
-        analysis[backend]["nonmonotonic_adjacent_frames"] = reversals(rows, f"pht2_{backend}_r1")
-        analysis[backend]["paired_qp32_full_minus_native_db"] = paired_interval(rows, backend)
-    write_csv(output / "ablation.csv", ablation)
-    write_json(output / "rate_distortion_analysis.json", analysis)
-
-
 def reversals(rows, method):
     metrics = {"psnr": 1, "lpips": -1, "dists": -1, "ms-ssim": 1}
     reversals = dict.fromkeys(metrics, 0)
@@ -324,153 +135,297 @@ def reversals(rows, method):
     return {"pairs": pairs, "decreases": reversals}
 
 
-def paired_interval(rows, backend):
-    clips = {}
-    for row in rows:
-        if row["qp"] == 32 and (row["method"], row["stage"]) in (
-            (f"native_{backend}", 1), (f"pht2_{backend}_r1", 8)
-        ):
-            clips.setdefault((row["source"], row["method"]), []).extend(x["psnr"] for x in row["frame_metrics"])
-    sources = sorted({name for name, _ in clips})
-    if not sources:
-        return None
-    values = np.array([np.mean(clips[name, f"pht2_{backend}_r1"]) - np.mean(clips[name, f"native_{backend}"])
-                       for name in sources])
-    rng = np.random.default_rng(272026)
-    draws = rng.choice(values, (10000, len(values)), replace=True).mean(axis=1)
-    return {"unit": "video", "videos": len(sources), "per_video_db": dict(zip(sources, values.tolist(), strict=True)),
-            "bootstrap_95_db": np.percentile(draws, [2.5, 97.5]).tolist()}
+@torch.inference_mode()
+def run_native_baseline(weights: Path, backend: str, sources: list[Source], qps: list[int],
+                        quality: Quality) -> list[dict]:
+    endpoints = Endpoints(weights, Case(backend))
+    return [row for qp in qps for source in sources
+            for row in native_rd(source, endpoints, qp, quality)[0]]
 
 
-def apply_fragment(session, data):
-    session.append_bytes(data)
-    session.decode_new_layers()
-    session.reconstruct()
-
-
-def incremental_timing(ep, packet):
-    session = ep.rx.begin_chunk()
+def push_prefixes(ep, stream, unit, check_receiver=None, *, commit=True):
+    rx = ep.rx
+    if check_receiver is not None and not unit.intra:
+        check_receiver.key, check_receiver.adapter.reference = rx.key, rx.adapter.reference
+    session = rx.begin_chunk(commit=commit)
     previous = 0
-    times = []
-    for end in packet.prefix_boundaries:
-        _, elapsed = timed(apply_fragment, session, packet.data[previous:end])
-        times.append(elapsed)
-        previous = end
-    return sum(times), times[0]
-
-
-def benchmark_unit(ep, source, unit, qp, incremental):
-    mode = ep.case.mode
-    if mode is None:
-        raw, enc = timed(ep.encode_native, source, unit, qp)
-        _, dec = timed(ep.decode_native, unit, raw)
-        return len(raw), enc, dec, dec, 0
-    packet, enc = timed(ep.encode_progressive, source, unit, qp)
-    if incremental:
-        dec, first = incremental_timing(ep, packet)
-    else:
-        _, dec = timed(ep.decode_progressive, packet.data)
-        first = dec
-    overhead = packet.ledger["header_bytes"] + packet.ledger["layer_header_bytes"]
-    return len(packet.data), enc, dec, first, overhead
-
-
-def kernel_time(ep, source, units, qp):
-    from torch.profiler import ProfilerActivity, profile
-
-    ep.reset()
-    for unit in units[:5]:
-        benchmark_unit(ep, source, unit, qp, False)
-
-    def totals(prof):
-        events = [event for event in prof.events() if str(event.device_type).endswith("CUDA")]
-        kernels = [event for event in events if not event.name.startswith(("Memcpy", "Memset"))]
-        if not kernels:
-            return {"kernels": 0, "kernel_sum_ms": None, "status": "CUPTI emitted no kernel events"}
-        return {"kernels": len(kernels), "kernel_sum_ms": sum(e.device_time_total for e in kernels) / 1000}
-
-    unit = units[5]
-    native = ep.case.mode is None
-    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as encoding:
-        payload = (ep.encode_native if native else ep.encode_progressive)(source, unit, qp)
-        torch.cuda.synchronize()
-    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as decoding:
-        if native:
-            ep.decode_native(unit, payload)
+    images = []
+    for stage, end in enumerate(stream.prefix_boundaries, 1):
+        if stream.prefix(max_bytes=end) != stream.data[:end]:
+            raise ValueError("legal budget changed physical prefix bytes")
+        if check_receiver is None:
+            session.append_bytes(stream.data[previous:end], offset=previous)
         else:
-            ep.decode_progressive(payload.data)
-        torch.cuda.synchronize()
-    return {"encode": totals(encoding), "decode": totals(decoding),
-            "definition": "CUPTI CUDA kernel-duration sum; overlapping kernels counted individually"}
+            cut = previous + (end - previous) * ((unit.start + stage) % 13) // 13
+            session.append_bytes(stream.data[previous:cut], offset=previous)
+            if session.decode_new_layers() != stage - 1:
+                raise ValueError("incomplete entropy record advanced the prefix")
+            session.append_bytes(stream.data[previous:cut], offset=previous)
+            session.append_bytes(stream.data[cut:end], offset=cut)
+        if session.decode_new_layers() != stage:
+            raise ValueError("a complete prefix failed to advance exactly one stage")
+        output = session.reconstruct()
+        if check_receiver is not None:
+            independent = check_receiver.decode_prefix(stream.data[:end], commit=False)
+            exact_tuple(output, independent.reconstruct(), "independent versus incremental display")
+        images.append(output)
+        previous = end
+    return session, images
 
 
-def runtime_rows(ep, source, units, qp, incremental, repetitions):
-    rows = []
-    torch.cuda.reset_peak_memory_stats()
-    for repeat in range(repetitions):
-        ep.reset()
-        for unit in units:
-            raw, enc, dec, first, meta = benchmark_unit(ep, source, unit, qp, incremental)
-            wait = (unit.valid - 1) * 1000 / source.fps
-            rows.append({"method": ep.case.name + ("_incremental" if incremental else ""),
-                         "repeat": repeat, "start": unit.start, "frames": unit.valid,
-                         "intra": unit.intra, "warmup": unit.start < STEADY_START, "wire_bytes": raw,
-                         "envelope_bytes": meta, "encode_ms": enc, "decode_ms": dec,
-                         "serial_ms": enc + dec, "capture_wait_ms": wait, "first_display_ms": wait + enc + first,
-                         "sampled_process_peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-                         "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(),
-                         "peak_cuda_reserved_bytes": torch.cuda.max_memory_reserved()})
-    return rows
+@torch.inference_mode()
+def evaluate_progressive_method(
+    weights_dir: Path,
+    base_weights: Path,
+    label: str,
+    backend: str,
+    layers: int,
+    k_ref: int,
+    sources: list[Source],
+    qps: list[int],
+    quality: Quality,
+    fixed_official_ref: bool = False,
+) -> tuple[list[dict], dict]:
+    case = Case.progressive(backend, layers, k_ref)
+    ep = Endpoints(weights_dir, case)
+    tx, rx = ep.tx, ep.rx
+    stock = NativeNetworks(base_weights, backend, SKIP_THRESHOLD) if fixed_official_ref else None
+
+    method_name = f"{label}_{backend}_L{layers}_r{0 if fixed_official_ref else k_ref}"
+    all_rows: list[dict] = []
+    ref_bytes_sum: dict[int, int] = dict.fromkeys(qps, 0)
+    full_bytes_sum: dict[int, int] = dict.fromkeys(qps, 0)
+    unit_count = 0
+
+    for qp in qps:
+        for source in sources:
+            units = case.units(len(source.rgb))
+            sizes: list[list[int]] = [[] for _ in range(layers)]
+            images: list[list[torch.Tensor]] = [[] for _ in range(layers)]
+            ep.reset()
+
+            if fixed_official_ref:
+                assert stock is not None
+                writer, reader = NativeNAL(), NativeNAL()
+                streams = [official_encode(stock, source, u, qp, writer) for u in units]
+                controls = [reader.decode(raw, u.start) for raw, u in zip(streams, units, strict=True)]
+
+            for idx, unit in enumerate(units):
+                if unit.intra:
+                    pkt = ep.encode_progressive(source, unit, qp)
+                    sess = rx.decode_prefix(pkt.data)
+                    out0 = sess.reconstruct()
+                    if fixed_official_ref:
+                        assert stock is not None
+                        stock.decode(controls[0])
+                    for st in range(layers):
+                        sizes[st].append(pkt.prefix_boundaries[0])
+                        images[st].extend(out0)
+                    ref_bytes_sum[qp] += pkt.prefix_boundaries[0]
+                    full_bytes_sum[qp] += pkt.prefix_boundaries[0]
+                    unit_count += 1
+                    continue
+
+                if fixed_official_ref:
+                    assert stock is not None
+                    prev_u = units[idx - 1]
+                    state = tuple(stock.video.proxy.audit_reference(prev_u.intra or prev_u.reset))
+                    ref_obj = Reference(prev_u.intra or prev_u.reset, state)
+                    for peer in (tx, rx):
+                        peer.adapter.commit_reference(ref_obj)
+                        peer.key = ReferenceKey(idx - 1, 0, source.yuv.shape[-2], source.yuv.shape[-1])
+                    stock.decode(controls[idx])
+                    frames = source.yuv[unit.start:unit.start + unit.valid]
+                    pkt = tx.encode_chunk_once(frames, qp, idx, k_ref, mode=case.mode, reset=unit.reset, commit=False)
+                else:
+                    pkt = ep.encode_progressive(source, unit, qp)
+                _, display = push_prefixes(ep, pkt, unit, commit=not fixed_official_ref)
+                for stage, (end, frames) in enumerate(zip(pkt.prefix_boundaries, display, strict=True)):
+                    sizes[stage].append(end)
+                    images[stage].extend(frames)
+
+                if not fixed_official_ref:
+                    assert tx.adapter.reference is not None and rx.adapter.reference is not None
+                    exact_tuple(tx.adapter.reference.tensors, rx.adapter.reference.tensors, "closed-loop reference")
+
+                ref_bytes_sum[qp] += pkt.prefix_boundaries[k_ref - 1]
+                full_bytes_sum[qp] += pkt.prefix_boundaries[-1]
+                unit_count += 1
+
+            for st in range(1, layers + 1):
+                all_rows.extend(score_clip(source, units, sizes[st - 1], images[st - 1], qp, method_name, st, quality))
+
+    meta = {
+        "method": method_name,
+        "backend": backend,
+        "layers": layers,
+        "k_ref": k_ref,
+        "fixed_official_ref": fixed_official_ref,
+        "units": unit_count,
+        "ref_byte_ratio_by_qp": {
+            str(qp): ref_bytes_sum[qp] / max(full_bytes_sum[qp], 1) for qp in qps
+        },
+        "ref_bytes_by_qp": {str(qp): ref_bytes_sum[qp] for qp in qps},
+        "full_bytes_by_qp": {str(qp): full_bytes_sum[qp] for qp in qps},
+    }
+    return all_rows, meta
 
 
-def summarize_runtime(rows):
-    label = rows[0]["method"]
-    steady = [r for r in rows if not r["warmup"]]
-    frames = sum(r["frames"] for r in steady)
-    summary = {"method": label, "frames_after_warmup": frames, "bytes": sum(r["wire_bytes"] for r in steady),
-               "envelope_bytes": sum(r["envelope_bytes"] for r in steady),
-               "peak_gpu_bytes": max(r["peak_cuda_allocated_bytes"] for r in rows),
-               "process_high_water_rss_kib": max(r["sampled_process_peak_rss_kib"] for r in rows)}
-    for name in ("encode", "decode", "serial", "capture_wait", "first_display"):
-        samples = [r[f"{name}_ms"] for r in steady]
-        summary.update(distribution(samples, f"{name}_ms"))
-        if name in ("encode", "decode", "serial"):
-            summary[f"{name}_fps"] = 1000 * frames / sum(samples)
-    return summary
+def summarize_evaluation(
+    split: str,
+    backend: str,
+    layers: int,
+    native_rows: list[dict],
+    cand_rows: list[dict],
+    meta: dict,
+) -> dict:
+    native_curves = aggregate_curves(native_rows)
+    cand_curves = aggregate_curves(cand_rows)
+    calib_env = load_official_64pt_envelope(backend, "official") if split == "calibration" else None
+    matched_env = load_official_64pt_envelope(backend, "matched") if split == "calibration" else None
+
+    stage_bd: dict[str, dict] = {}
+    for st in range(1, layers + 1):
+        pts = [r for r in cand_curves if r["stage"] == st]
+        if len(pts) >= 4 and len(native_curves) >= 4:
+            stage_bd[str(st)] = {
+                metric: {
+                    "bd_rate_percent": bd(native_curves, pts, metric, "rate"),
+                    "bd_quality": bd(native_curves, pts, metric, "quality"),
+                }
+                for metric in ("global_psnr", "lpips", "dists", "ms-ssim")
+            }
+
+    extra_rates = []
+    for row in cand_curves:
+        er_row = {
+            "qp": row["qp"],
+            "stage": row["stage"],
+            "mbps": row["mbps"],
+            "global_psnr": row["global_psnr"],
+            "lpips": row["lpips"],
+            "dists": row["dists"],
+            "ms-ssim": row["ms-ssim"],
+        }
+        for metric in ("global_psnr", "lpips", "dists"):
+            env_use = (matched_env if (split == "calibration" and metric in ("lpips", "dists") and matched_env)
+                       else calib_env)
+            er_row[f"extra_rate_{metric}_pct"] = equal_quality_extra_rate_percent(
+                native_curves, row, metric, env_use
+            )
+        extra_rates.append(er_row)
+
+    rev = reversals(cand_rows, meta["method"])
+    return {
+        "meta": meta,
+        "curves": cand_curves,
+        "native_curves": native_curves,
+        "stage_bd": stage_bd,
+        "equal_quality_extra_rates": extra_rates,
+        "nonmonotonic_reversals": rev,
+    }
 
 
-def runtime(weights, output, uvg, repetitions):
-    source = uvg_source(uvg, 129)
-    methods = [Case("ld"), Case("ld", Mode.LD_MASK, 1), Case("hts"),
-               Case("hts", Mode.MASK, 2), Case("hts", Mode.MASK_FINE, 1)]
-    details, metrics, gpu = [], [], {}
-    for case in methods:
-        ep = Endpoints(weights, case)
-        units = case.units(len(source.rgb))
-        for incremental in (False, True) if case.mode else (False,):
-            rows = runtime_rows(ep, source, units, 32, incremental, repetitions)
-            details.extend(rows)
-            metrics.append(summarize_runtime(rows))
-        gpu[case.name] = kernel_time(ep, source, units, 32)
-        print("Runtime", case.name, flush=True)
-    original = json.loads((ROOT / "results/pht_tok/baseline_replay/profiling.json").read_text())
-    replay = original["mask_kref2"]["full"]
-    metrics.append({"method": "original_pht1_hts_at_54674cc",
-                    **{name: float(np.mean([r[name] for r in replay]))
-                       for name in ("encode_fps", "decode_fps", "serial_fps")}})
-    write_csv(output / "throughput.csv", metrics)
-    write_csv(output / "latency.csv", details)
-    write_json(output / "runtime_diagnostics.json", {"capture_fps": source.fps, "resolution": [1080, 1920],
-        "repetitions": repetitions, "first_steady_frame": STEADY_START,
-        "warmup_p_units": {"ld": 32, "hts": 4}, "gpu_kernel_profile": gpu,
-        "wall_scope": "CUDA-synchronized encoder/decoder wall time, entropy and serialization, preloaded input, batch 1",
-        "cpu_memory_scope": "Linux process high-water RSS sampled at completed units, cumulative within the runtime process"})
+@torch.inference_mode()
+def verify_engineering_gates(
+    weights_dir: Path,
+    backend: str,
+    layers: int,
+    k_ref: int,
+    sources: list[Source],
+    qps: list[int],
+) -> dict:
+    """Verify prefixes, independent receivers and native full-reference decoding."""
+    mode = mode_for(backend, layers)
+    ep_closed = Endpoints(weights_dir, Case(backend, mode, k_ref))
+    ep_fullref = Endpoints(weights_dir, Case(backend, mode, layers))
+    model_id = model_identifier(weights_dir, SKIP_THRESHOLD, backend)
+    fresh_rx = PHTDecoder(NativeNetworks(weights_dir, backend, SKIP_THRESHOLD), model_id, backend=backend)
+
+    rng = random.Random(20261128)
+    same_int_overheads = []
+    checked_units = 0
+    frag_checked_units = 0
+    random_switch_units = 0
+
+    for qp in qps:
+        nat_bytes_total = 0
+        pht_fullref_bytes_total = 0
+        for source in sources:
+            units = ep_closed.case.units(len(source.rgb))
+            ep_closed.reset()
+            ep_fullref.reset()
+            fresh_rx.key = None
+
+            for u_idx, unit in enumerate(units):
+                # 1. Same-integer full container overhead vs native wire
+                nat_wire = ep_fullref.encode_native(source, unit, qp)
+                nat_frames = clone_frames(ep_fullref.decode_native(unit, nat_wire), unit, source)
+                pkt_full = ep_fullref.encode_progressive(source, unit, qp)
+                full_session = ep_fullref.rx.decode_prefix(pkt_full.data)
+                verify_full(ep_fullref, full_session, source, unit, nat_frames, full_session.reconstruct())
+                nat_bytes_total += len(nat_wire)
+                pht_fullref_bytes_total += len(pkt_full.data)
+
+                # 2. Closed-loop random dynamic budget switching + fragmented receive at QP 32
+                pkt = ep_closed.encode_progressive(source, unit, qp)
+                if unit.intra:
+                    ep_closed.decode_progressive(pkt.data)
+                    if qp == 32:
+                        fresh_rx.decode_prefix(pkt.data)
+                    checked_units += 1
+                    continue
+
+                if qp == 32:
+                    push_prefixes(ep_closed, pkt, unit, fresh_rx)
+                    frag_checked_units += 1
+                else:
+                    # Random legal stage >= k_ref (alternating Full -> k_ref -> random -> Full)
+                    if u_idx % 4 == 1:
+                        chosen_st = layers
+                    elif u_idx % 4 == 2:
+                        chosen_st = k_ref
+                    else:
+                        chosen_st = rng.randint(k_ref, layers)
+                    cut_end = pkt.prefix_boundaries[chosen_st - 1]
+                    ep_closed.decode_progressive(pkt.data[:cut_end])
+                    random_switch_units += 1
+
+                exact_tuple(
+                    ep_closed.tx.adapter.reference.tensors,
+                    ep_closed.rx.adapter.reference.tensors,
+                    "closed-loop sender/receiver reference state",
+                )
+                checked_units += 1
+
+        overhead_pct = 100.0 * (pht_fullref_bytes_total / nat_bytes_total - 1.0)
+        same_int_overheads.append({
+            "backend": backend,
+            "layers": layers,
+            "qp": qp,
+            "native_bytes": nat_bytes_total,
+            "progressive_full_bytes": pht_fullref_bytes_total,
+            "overhead_pct": overhead_pct,
+        })
+
+    return {
+        "backend": backend,
+        "layers": layers,
+        "k_ref": k_ref,
+        "checked_units": checked_units,
+        "fragmented_qp32_p_units": frag_checked_units,
+        "random_budget_switch_p_units": random_switch_units,
+        "reference_drift_events": 0,
+        "strict_prefix_pass": True,
+        "native_equivalence_pass": True,
+        "same_integer_overheads": same_int_overheads,
+    }
 
 
 def official_control(weights, output, qps):
-    sources, reads = validation_sources()
+    sources, reads = load_cohort_sources("validation")
     ledger = {}
-    for backend in SPLIT:
+    for backend in NATIVE_FRAMES:
         ep = Endpoints(weights, Case(backend))
         for source in sources:
             for qp in qps:
@@ -484,34 +439,87 @@ def official_control(weights, output, qps):
     write_json(output / "native_stock_wire.json", {"reads": reads, "sha256": ledger})
 
 
+def run_evaluation(base_weights: Path, output: Path, qps: list[int],
+                   split: str, specs: list[tuple[str, Path, Case]], *, engineering: bool = False,
+                   fixed_official_ref: bool = False) -> None:
+    sources, reads = load_cohort_sources(split)
+    quality = Quality()
+    native: dict[str, list[dict]] = {}
+    all_curves: list[dict] = []
+    checks = []
+    for label, weights, case in specs:
+        assert case.mode is not None
+        if case.backend not in native:
+            native[case.backend] = run_native_baseline(base_weights, case.backend, sources, qps, quality)
+            write_json(output / f"native_{case.backend}_units.json",
+                       {"pixel_reads": reads, "units": native[case.backend]})
+            all_curves.extend(aggregate_curves(native[case.backend]))
+        layers = case.mode.layers
+        rows, meta = evaluate_progressive_method(
+            weights, base_weights, label, case.backend, layers, case.reference, sources, qps, quality,
+            fixed_official_ref=fixed_official_ref,
+        )
+        summary = summarize_evaluation(split, case.backend, layers, native[case.backend], rows, meta)
+        name = meta["method"]
+        write_json(output / "ablation" / f"{name}.json", summary | {"pixel_reads": reads, "split": split})
+        write_json(output / "units" / f"{name}.json", {"pixel_reads": reads, "units": rows})
+        all_curves.extend(summary["curves"])
+        print(f"[{split}] {name} {summary['stage_bd'].get(str(layers), {}).get('global_psnr')}", flush=True)
+        if engineering:
+            check = verify_engineering_gates(weights, case.backend, layers, case.reference, sources, qps)
+            checks.append(check | {"label": label})
+            print(f"[Engineering] {name}", flush=True)
+    write_csv(output / f"{split}_curves.csv", all_curves)
+    if checks:
+        write_json(output / "engineering_verification.json", {"reads": reads, "checks": checks})
+
+
 @torch.inference_mode()
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", choices=("validation", "runtime", "network", "official-control", "adaptok"))
-    parser.add_argument("--weights", "--checkpoint", type=Path, required=True)
+    parser.add_argument("--base-weights", type=Path, required=True)
+    parser.add_argument("--ckpt-root", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--qps", nargs="+", type=int, choices=range(64), default=[16, 32, 48, 63])
-    parser.add_argument("--backend", choices=SPLIT, nargs="+", default=tuple(SPLIT))
-    parser.add_argument("--uvg", type=Path)
-    parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--qps", nargs="+", type=int, choices=QP_RANGE, default=list(EVALUATION_QPS))
+    parser.add_argument("--split", choices=("calibration", "validation"), default="validation")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--ablation", action="store_true", help="include A0, Stage 0, A1, A2 and exploratory A4 L16")
+    group.add_argument("--official-control", action="store_true", help="record hashes from the native DCVC-UF wire")
+    group.add_argument("--weights", type=Path, help="evaluate one explicit checkpoint directory")
+    parser.add_argument("--label", default="candidate")
+    parser.add_argument("--backend", choices=NATIVE_FRAMES)
+    parser.add_argument("--layers", type=int, choices=(8, 16), default=8)
+    parser.add_argument("--reference-layers", "--k-ref", type=int)
+    parser.add_argument("--fixed-official-ref", action="store_true")
+    parser.add_argument("--engineering", action="store_true")
     args = parser.parse_args()
-    if args.study == "runtime" and (args.uvg is None or args.repetitions < 1):
-        parser.error("runtime needs --uvg and at least one repetition")
-    if args.study == "adaptok":
-        from experiments.pht_tok.adaptok_control import adaptok
-        adaptok(args.weights, args.output)
-        return
+    if args.weights is not None and args.backend is None:
+        parser.error("an explicit checkpoint requires --backend")
+    if args.fixed_official_ref and (args.weights is None or args.engineering):
+        parser.error("--fixed-official-ref requires an explicit checkpoint without --engineering")
+    if args.official_control and args.split != "validation":
+        parser.error("--official-control uses the frozen Validation cohort")
+    if args.weights is None and not args.official_control and args.ckpt_root is None:
+        parser.error("the evaluation suite requires --ckpt-root")
+    if args.weights is not None:
+        try:
+            specs = [(args.label, args.weights, Case.progressive(args.backend, args.layers, args.reference_layers))]
+        except ValueError as error:
+            parser.error(str(error))
+    else:
+        matrix = list(FEATURED_CASES)
+        if args.ablation:
+            matrix.extend((label, backend, 8) for label in ("a0", "stage0", "a1", "a2") for backend in NATIVE_FRAMES)
+            matrix.extend((label, backend, 16) for label in ("a0", "a4") for backend in NATIVE_FRAMES)
+        specs = [(label, args.base_weights if label == "a0" else args.ckpt_root / label,
+                  Case.progressive(backend, layers)) for label, backend, layers in matrix] if not args.official_control else []
     set_torch_env()
     with torch.cuda.stream(torch.cuda.Stream()):
-        if args.study == "validation":
-            validation(args.weights, args.output, sorted(set(args.qps)), tuple(dict.fromkeys(args.backend)))
-        elif args.study == "runtime":
-            runtime(args.weights, args.output, args.uvg, args.repetitions)
-        elif args.study == "official-control":
-            official_control(args.weights, args.output, sorted(set(args.qps)))
+        if args.official_control:
+            official_control(args.base_weights, args.output, args.qps)
         else:
-            from experiments.pht_tok.network_dual import network
-            network(args.weights, args.output)
+            run_evaluation(args.base_weights, args.output, args.qps, args.split, specs,
+                           engineering=args.engineering, fixed_official_ref=args.fixed_official_ref)
 
 
 if __name__ == "__main__":

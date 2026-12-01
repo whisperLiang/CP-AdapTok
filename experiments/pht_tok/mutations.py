@@ -13,10 +13,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 RATE = "test_baseline.py"
 WIRE = "test_bitstream.py"
-PRECISION = "test_precision.py"
 STREAMING = "test_pht_streaming.py"
 NATIVE = "test_native.py"
-INCREMENTAL = "test_codec.py::test_mask_and_precision_incremental_decode_refresh_and_reference_loss"
+INCREMENTAL = "test_codec.py::test_incremental_decode_refresh_and_reference_loss"
 CAUSAL = "test_codec.py::test_one_encoder_call_and_chunk_causality_with_shared_backing_storage"
 BACKEND = "test_backends.py"
 BACKEND_WIRE = "test_backend_wire.py"
@@ -33,6 +32,8 @@ class Mutation:
 
 
 MUTATIONS = (
+    Mutation("wrong_default_reference_cut", "pht_tok/config.py", '("ld", 8): 5', '("ld", 8): 1',
+             "test_api_inputs.py::test_profile_resolves_recommended_layers_and_reference"),
     Mutation("repeat_frame", "pht_tok/official_adapter.py", "torch.cat((frames, padding))",
              "torch.cat((frames[:1].expand_as(frames), padding))",
              "test_codec.py::test_assemble_preserves_input_order_and_pads_only_the_tail", True),
@@ -55,21 +56,13 @@ MUTATIONS = (
              "            for payload in self.pending:", INCREMENTAL, True),
     Mutation("omit_hyperprior_from_ledger", "pht_tok/bitstream.py",
              '"payload_bytes": list(self.sizes)', '"payload_bytes": list(self.sizes[1:])', WIRE),
-    Mutation("use_unreceived_precision", "pht_tok/codec.py",
-             "peer.entropy.precision.preview(self._parents, self.stage)",
-             "peer.entropy.precision.preview(self._parents, min(3, self.stage + 1))", INCREMENTAL, True),
-    Mutation("invalid_cdf_normalization", "pht_tok/precision.py", "CDF_TOTAL - count",
-             "CDF_TOTAL + count", PRECISION),
-    Mutation("clip_escape_symbols", "pht_tok/entropy.py",
-             "return representative(lows, width).astype(np.int8)",
-             "return np.clip(representative(lows, width), -8, 8).astype(np.int8)", PRECISION),
     Mutation("repeat_encoder", "pht_tok/codec.py", "        analysis = self.adapter.analyze(frames, qp)",
              "        analysis = self.adapter.analyze(frames, qp)\n"
              "        analysis = self.adapter.analyze(frames, qp)", CAUSAL, True),
     Mutation("decode_old_layers_again", "pht_tok/codec.py", "        self.pending.clear()\n        return self.stage",
              "        return self.stage", INCREMENTAL, True),
     Mutation("pretend_full_synthesis_on_prefix", "pht_tok/official_adapter.py",
-             "return self.reconstruct(groups, header.qp", "return self.reconstruct(GROUPS if received else groups, header.qp",
+             "return self.reconstruct(groups, header.qp", "return self.reconstruct(GROUPS, header.qp",
              INCREMENTAL, True),
     Mutation("allow_unconfirmed_reference", "pht_tok/codec.py",
              '            raise MissingReference("required reference chunk or version is missing")',

@@ -1,0 +1,25 @@
+{
+  "source_commit": "c7b4f7f9ed05cf18e1f257bad5cf6b6a276339f9",
+  "source_path": "results/pht_tok/unified/throughput.csv",
+  "source_sha256": "279510c6e53d3da1e2e473b8618f7d4e0a8a7de19875de71b2840c611fa72729",
+  "metrics": [
+    {
+      "method": "hist_pht2_ld_r1",
+      "encode_fps": 139.298428043857,
+      "decode_fps": 91.9046871090428,
+      "serial_fps": 55.3719980619025
+    },
+    {
+      "method": "hist_pht2_hts_r1",
+      "encode_fps": 389.3079280976181,
+      "decode_fps": 235.0943421723055,
+      "serial_fps": 146.5787291564582
+    },
+    {
+      "method": "hist_original_pht1_hts_at_54674cc",
+      "encode_fps": 437.41410028793604,
+      "decode_fps": 282.4186355406836,
+      "serial_fps": 171.61467394785237
+    }
+  ]
+}

@@ -7,10 +7,10 @@ from typing import Final
 from common.inputs import json_at
 from common.integrity import sha256_file
 from common.paths import ROOT
+from pht_tok.bitstream import NATIVE_FRAMES as NATIVE_FRAMES
+from pht_tok.bitstream import QP_RANGE as QP_RANGE
 from pht_tok.bitstream import Mode
 
-NATIVE_FRAMES: Final = {"ld": 1, "hts": 8}
-QP_RANGE: Final = range(64)
 DEFAULT_REFERENCE_LAYERS: Final = {("ld", 8): 5, ("ld", 16): 10, ("hts", 8): 4, ("hts", 16): 8}
 PROFILES: Final = {"psnr": "a3", "perceptual": "a4"}
 SKIP_THRESHOLD: Final = 0.15
@@ -20,9 +20,9 @@ EVALUATION_QPS: Final = (16, 32, 48, 63)
 
 def mode_for(backend: str, layers: int) -> Mode:
     for mode in Mode:
-        if not mode.is_intra and mode.name != "PRECISION" and mode.backend == backend and mode.layers == layers:
+        if not mode.is_intra and mode.backend == backend and mode.layers == layers:
             return mode
-    raise ValueError("layer counts are 8 or 16 for LD and 4, 8 or 16 for HT-S")
+    raise ValueError("layer counts are 8 or 16 for LD and HT-S")
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -43,7 +43,7 @@ class CodecConfig:
         mode = mode_for(backend, default_layers if layers is None else layers)
         reference = reference_layers
         if reference is None:
-            reference = DEFAULT_REFERENCE_LAYERS.get((backend, mode.layers), 2)
+            reference = DEFAULT_REFERENCE_LAYERS[backend, mode.layers]
         if type(reference) is not int or not 1 <= reference <= mode.layers:
             raise ValueError("reference_layers must select a legal prefix")
         object.__setattr__(self, "backend", backend)

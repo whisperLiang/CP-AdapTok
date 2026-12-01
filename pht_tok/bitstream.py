@@ -4,15 +4,19 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from enum import IntEnum
 from struct import Struct
+from typing import Final
 from zlib import crc32
 
-MAGIC = b"PHT1"
+# The existing HT-S refresh record keeps its original wire marker and checksum.
+HTS_REFRESH_MAGIC = b"PHT1"
 MAGIC_V2 = b"PHT2"
 NO_REFERENCE = (1 << 32) - 1
 MAX_PAYLOAD = 16 * 1024**2
 HEADER = Struct(">4s8sIIIHHBBBB")
 RECORD = Struct(">II")
 CHECKSUM = Struct(">I")
+NATIVE_FRAMES: Final = {"ld": 1, "hts": 8}
+QP_RANGE: Final = range(64)
 
 
 class CorruptStream(ValueError):
@@ -20,8 +24,6 @@ class CorruptStream(ValueError):
 
 
 class Mode(IntEnum):
-    MASK = 1
-    PRECISION = 2
     INTRA = 3
     LD_MASK = 4
     LD_INTRA = 5
@@ -31,7 +33,7 @@ class Mode(IntEnum):
 
     @property
     def backend(self) -> str:
-        return "ld" if self in (Mode.LD_MASK, Mode.LD_INTRA, Mode.LD_MASK_16) else "hts"
+        return _MODE_LAYOUT[self][0]
 
     @property
     def is_intra(self) -> bool:
@@ -39,16 +41,21 @@ class Mode(IntEnum):
 
     @property
     def layers(self) -> int:
-        return _LAYERS[self]
+        return _MODE_LAYOUT[self][1]
 
     @property
     def magic(self) -> bytes:
-        return MAGIC if self <= Mode.INTRA else MAGIC_V2
+        return HTS_REFRESH_MAGIC if self is Mode.INTRA else MAGIC_V2
 
 
-_LAYERS = {Mode.MASK: 4, Mode.PRECISION: 4, Mode.INTRA: 1,
-           Mode.LD_MASK: 8, Mode.LD_INTRA: 1, Mode.MASK_FINE: 8,
-           Mode.LD_MASK_16: 16, Mode.MASK_16: 16}
+_MODE_LAYOUT = {
+    Mode.INTRA: ("hts", 1),
+    Mode.LD_MASK: ("ld", 8),
+    Mode.LD_INTRA: ("ld", 1),
+    Mode.MASK_FINE: ("hts", 8),
+    Mode.LD_MASK_16: ("ld", 16),
+    Mode.MASK_16: ("hts", 16),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,8 +76,8 @@ class ChunkHeader:
         if len(self.model) != 8 or not 0 <= self.chunk_id < NO_REFERENCE:
             raise ValueError("invalid model or chunk identity")
         fields = ((self.reference_version, 0, NO_REFERENCE - 1), (self.height, 1, 8192),
-                  (self.width, 1, 8192), (self.qp, 0, 63))
-        if any(not low <= value <= high for value, low, high in fields):
+                  (self.width, 1, 8192))
+        if self.qp not in QP_RANGE or any(not low <= value <= high for value, low, high in fields):
             raise ValueError("invalid stream geometry, version or QP")
         self._check_dependency()
 
@@ -79,10 +86,9 @@ class ChunkHeader:
             if (self.parent_id, self.valid_frames, self.k_ref, self.reset_memory) != (NO_REFERENCE, 1, 1, False):
                 raise ValueError("invalid independent I-frame")
             return
-        frame_limit = 1 if self.mode.backend == "ld" else 8
         if not (
             0 <= self.parent_id < self.chunk_id
-            and 1 <= self.valid_frames <= frame_limit
+            and 1 <= self.valid_frames <= NATIVE_FRAMES[self.mode.backend]
             and 1 <= self.k_ref <= self.mode.layers
         ):
             raise ValueError("invalid progressive chunk dependencies")

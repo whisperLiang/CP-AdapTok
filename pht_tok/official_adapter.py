@@ -7,10 +7,10 @@ import torch
 from torch import Tensor
 
 from common.integrity import tensor_digest
-from pht_tok.bitstream import ChunkHeader, Mode
+from pht_tok.bitstream import NATIVE_FRAMES, ChunkHeader
 
 GROUPS = 4
-CHUNK_FRAMES = 8
+CHUNK_FRAMES = NATIVE_FRAMES["hts"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,9 +39,6 @@ class NativeSymbols:
     residuals: Tensor
     packed: Tensor
     keep: Tensor
-
-
-EncodedLatents = NativeSymbols
 
 
 def require_centered_frames(frames: Tensor, maximum: int) -> None:
@@ -116,11 +113,7 @@ class NativeBackend:
     def analyze(self, frames: Tensor, qp: int) -> NativeSymbols:
         return self.encode_chunk(frames, qp)
 
-    def accept_mask_layer(self, header: ChunkHeader, stage: int, residuals: Tensor) -> None:
-        """Backends may retain a native group's synthesis inputs between layers."""
-
-    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool,
-               received: bool) -> list[Tensor]:
+    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool) -> list[Tensor]:
         raise NotImplementedError
 
     def display_feature(self) -> list[Tensor]:
@@ -156,20 +149,11 @@ class HTSBackend(NativeBackend):
     def display_feature(self) -> list[Tensor]:
         return list(self.proxy.pht_display())
 
-    def accept_mask_layer(self, header: ChunkHeader, stage: int, residuals: Tensor) -> None:
-        if header.mode == Mode.MASK:
-            self.apply_group(residuals, stage)
-
-    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool,
-               received: bool) -> list[Tensor]:
-        if header.mode == Mode.PRECISION:
-            groups = GROUPS
-        else:
-            partitions = header.mode.layers // GROUPS
-            groups = (stage + partitions - 1) // partitions
-        if not received or header.mode != Mode.MASK:
-            for group in range(groups):
-                self.apply_group(residuals, group)
+    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool) -> list[Tensor]:
+        partitions = header.mode.layers // GROUPS
+        groups = (stage + partitions - 1) // partitions
+        for group in range(groups):
+            self.apply_group(residuals, group)
         return self.reconstruct(groups, header.qp, reset=header.reset_memory, display=display,
                                 stage=stage, total_layers=header.mode.layers)
 
@@ -180,8 +164,7 @@ class LDBackend(NativeBackend):
             raise ValueError("LD requires one native frame")
         return super().encode_chunk(frames.contiguous(memory_format=torch.channels_last), qp)
 
-    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool,
-               received: bool) -> list[Tensor]:
+    def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool) -> list[Tensor]:
         self.proxy.pht_render(residuals, header.qp, header.reset_memory and not display,
                               stage, header.mode.layers)
         return self.display_feature() if display else []

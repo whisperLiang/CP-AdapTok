@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from pht_tok.permutation import permute_video_state_dict, validate_quadrant_permutation
+from experiments.pht_tok.permutation import permute_video_state_dict, validate_quadrant_permutation
 from third_party.DCVC.src.models.video_model_ht import DMC as HT
 from third_party.DCVC.src.models.video_model_ld import DMC as LD
 from third_party.DCVC.src.utils.common import ModelStructure, get_state_dict

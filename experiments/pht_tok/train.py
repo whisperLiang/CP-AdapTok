@@ -1,4 +1,4 @@
-"""Ordered Entropy-Coded Video Representation Learning (A1, A2, A3, A4) for PHT-Tok."""
+"""Prepare Stage 0 and reproduce the A1–A4 training stages."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import lpips
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -20,47 +19,41 @@ from torch import Tensor, nn
 from torch.nn.utils import clip_grad_norm_
 from torch.utils.data import DataLoader, Dataset
 
-from common.inputs import PLAN, json_at
+from common.artifacts import write_json
+from common.data import dataset_path, require_unsealed_path
+from common.inputs import PLAN, frozen_data, inputs, json_at, source_clips
+from experiments.pht_tok.permutation import permute_video_state_dict, rank_quadrant_channels
+from pht_tok.config import NATIVE_FRAMES, SKIP_THRESHOLD
 from third_party.DCVC.src.layers.layers import QuantFunc, mse_8frames_sum
 from third_party.DCVC.src.models.image_model import DMCI
 from third_party.DCVC.src.models.video_model_ht import DMC as HT
 from third_party.DCVC.src.models.video_model_ld import DMC as LD
-from third_party.DCVC.src.utils.common import ModelStructure, get_state_dict, get_training_lambdas
+from third_party.DCVC.src.utils.common import (
+    ModelStructure,
+    get_state_dict,
+    get_training_lambdas,
+    set_torch_env,
+)
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb
-
-ROOT = Path(__file__).resolve().parents[2]
-DATA_ROOT = Path(os.environ.get("CP_ADAPTOK_DATA_ROOT", str(ROOT / "data")))
 
 
 def load_strict_train_sequences(min_frames: int) -> list[dict]:
     """Load Train-only sequences from cpat_train.json, strictly excluding Calibration, Validation, and Test."""
     plan = json_at(PLAN)
     holdout_ids = {row["video"] for row in plan["training"]["holdout"]}
-    val_ids = {row["video"] for row in plan["validation"]} | {row["video"] for row in plan["long_validation"]}
-    train_manifest = json.loads((DATA_ROOT / "manifests/cpat_train.json").read_text())
-    val_manifest = json.loads((DATA_ROOT / "manifests/cpat_validation.json").read_text())
-    test_manifest = json.loads((DATA_ROOT / "manifests/cpat_test.json").read_text())
-    forbidden = (
-        holdout_ids
-        | val_ids
-        | {r["content_id"] for r in val_manifest["records"]}
-        | {r["content_id"] for r in test_manifest["records"]}
-    )
-
+    reader, _, _ = frozen_data()
     sequences = []
-    for rec in train_manifest["records"]:
-        cid = rec["content_id"]
-        if rec.get("role") != "train" or cid in forbidden:
+    for cid, rec in reader.catalog("train").items():
+        if rec["role"] != "train" or cid in holdout_ids:
             continue
-        seq_dir = Path(rec["path"])
-        if not seq_dir.is_dir():
-            rel = Path(*seq_dir.parts[seq_dir.parts.index("data") + 1:])
-            seq_dir = DATA_ROOT / rel
+        seq_dir = require_unsealed_path(dataset_path(rec["path"]))
         if not seq_dir.is_dir():
             continue
         files = sorted(
             p for p in seq_dir.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg")
         )
+        if any(file.is_symlink() for file in files):
+            files = [require_unsealed_path(file) if file.is_symlink() else file for file in files]
         if len(files) >= min_frames:
             w, h = rec["resolution"]
             sequences.append({"content_id": cid, "files": files, "width": w, "height": h})
@@ -69,7 +62,7 @@ def load_strict_train_sequences(min_frames: int) -> list[dict]:
     return sequences
 
 
-class OrderedVideoDataset(Dataset):
+class VideoCropDataset(Dataset):
     """Random spatio-temporal crop dataset strictly restricted to non-holdout Train clips."""
 
     def __init__(self, sequences: list[dict], seq_len: int, patch_h: int, patch_w: int, steps_per_epoch: int):
@@ -533,7 +526,7 @@ def run_training(args: argparse.Namespace) -> dict:
     torch.backends.cudnn.allow_tf32 = True
 
     device = torch.device("cuda")
-    delay = 1 if args.backend == "ld" else 8
+    delay = NATIVE_FRAMES[args.backend]
     seq_len = 1 + args.cascade_units * delay
     sequences = load_strict_train_sequences(min_frames=seq_len)
 
@@ -565,6 +558,8 @@ def run_training(args: argparse.Namespace) -> dict:
 
     lpips_net = None
     if args.mode == "a4" or args.eta0 > 0.0:
+        import lpips
+
         lpips_net = lpips.LPIPS(net="alex").to(device).eval().requires_grad_(False)
 
     all_lambdas = torch.tensor(
@@ -585,10 +580,10 @@ def run_training(args: argparse.Namespace) -> dict:
     rng = np.random.default_rng(args.seed)
 
     split_step = int(args.steps * 0.65)
-    ds_low = OrderedVideoDataset(
+    ds_low = VideoCropDataset(
         sequences, seq_len, args.patch_low, args.patch_low, max(split_step, 1) * args.batch_size
     )
-    ds_high = OrderedVideoDataset(
+    ds_high = VideoCropDataset(
         sequences, seq_len, args.patch_high, args.patch_high,
         max(args.steps - split_step, 1) * max(1, args.batch_size // 2),
     )
@@ -700,12 +695,46 @@ def run_training(args: argparse.Namespace) -> dict:
     return meta
 
 
+def build_stage0(base_weights: Path, out_dir: Path) -> dict:
+    """Compute quadrant-preserving channel importance permutations on Train fit clips and fold into weights."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    reader, plans = inputs()
+    # Select up to 6 diverse Train-only fit clips (strictly disjoint from Calibration, Validation, Test)
+    seen_videos = set()
+    fit_clips = []
+    for clip in plans["fit"]:
+        if clip.video not in seen_videos:
+            seen_videos.add(clip.video)
+            fit_clips.append(clip)
+        if len(fit_clips) >= 6:
+            break
+    sources = source_clips(reader, fit_clips)
+    assert reader.counts["validation"] == 0 and reader.counts["test"] == 0
+    rgb_list = [s.rgb for s in sources]
+
+    intra_dst = out_dir / "cvpr2026_image.pth.tar"
+    if not intra_dst.exists():
+        os.symlink((base_weights / "cvpr2026_image.pth.tar").resolve(), intra_dst)
+
+    manifest: dict = {"pixel_reads": dict(reader.counts), "fit_videos": [c.video for c in fit_clips], "backends": {}}
+    for backend in ("ld", "hts"):
+        pi, summary = rank_quadrant_channels(base_weights, backend, rgb_list, qps=(16, 32, 48), skip_threshold=SKIP_THRESHOLD)
+        raw_sd = get_state_dict(base_weights / f"cvpr2026_video_{backend}.pth.tar")
+        perm_sd = permute_video_state_dict(raw_sd, pi, backend)
+        torch.save({"state_dict": perm_sd}, out_dir / f"cvpr2026_video_{backend}.pth.tar")
+        manifest["backends"][backend] = summary
+        print(f"[Stage 0] Built {backend} permutation: top4={summary['permutation'][:4]}", flush=True)
+
+    write_json(out_dir / "stage0_manifest.json", manifest)
+    return manifest
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("a1", "a2", "a3", "a4"), required=True)
-    parser.add_argument("--backend", choices=("ld", "hts"), required=True)
+    parser.add_argument("--mode", choices=("stage0", "a1", "a2", "a3", "a4"), required=True)
+    parser.add_argument("--backend", choices=NATIVE_FRAMES)
     parser.add_argument("--base-weights", type=Path, required=True)
-    parser.add_argument("--init-ckpt", type=Path, required=True)
+    parser.add_argument("--init-ckpt", type=Path)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--layers", type=int, default=16, choices=(8, 16))
     parser.add_argument("--k-ref", type=int, default=4)
@@ -728,6 +757,17 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--log-every", type=int, default=50)
     args = parser.parse_args()
+    if args.mode == "stage0":
+        set_torch_env()
+        with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+            build_stage0(args.base_weights, args.out_dir)
+        return
+    if args.backend is None or args.init_ckpt is None:
+        parser.error("A1–A4 require --backend and --init-ckpt")
+    if not 1 <= args.k_ref <= args.layers:
+        parser.error("--k-ref must select a legal prefix")
+    if min(args.steps, args.batch_size, args.cascade_units, args.tbptt_chunk, args.patch_low, args.patch_high) < 1:
+        parser.error("training steps, batch size, cascade, TBPTT and crop sizes must be positive")
     run_training(args)
 
 
