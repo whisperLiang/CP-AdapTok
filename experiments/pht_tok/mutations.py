@@ -64,7 +64,7 @@ MUTATIONS = (
     Mutation("pretend_full_synthesis_on_prefix", "pht_tok/codec.py",
              "self.peer.adapter.render(self.header, self.stage, self.residuals(), display=display)",
              "self.peer.adapter.render(self.header, self.header.mode.layers, self.residuals(), display=display)",
-             INCREMENTAL, True),
+             "test_ordered_prefix.py::test_sixteen_layer_dyadic_nesting_and_prefix_mod", True),
     Mutation("allow_unconfirmed_reference", "pht_tok/codec.py",
              '            raise MissingReference("required reference chunk or version is missing")',
              "            pass", INCREMENTAL, True),

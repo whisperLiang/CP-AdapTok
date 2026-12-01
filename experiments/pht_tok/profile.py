@@ -180,6 +180,7 @@ def runtime_suite(base_weights: Path, ckpt_root: Path, uvg: Path, output: Path,
         if case.mode is not None:
             prefixes.extend(row | {"method": name} for row in prefix_latencies(ep, source, units, qp))
         print(name, flush=True)
+        ep.reset()
         del ep
 
     historic = json_at(ROOT / "configs/pht_tok/historical_runtime.json")

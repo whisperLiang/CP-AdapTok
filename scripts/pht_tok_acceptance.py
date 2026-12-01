@@ -118,6 +118,8 @@ def runtime(args, source_reader):
         case = f"{profile}_{backend}_L{mode.layers}_r{reference}"
         result[case] = stats
         print(case, round(stats["serial_fps"], 2), flush=True)
+        # Release the session's back-reference before measuring the next model's peak memory.
+        endpoint.reset()
         del endpoint
     return result
 
