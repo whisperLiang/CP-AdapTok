@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from functools import partial
-from hashlib import sha256
 from pathlib import Path
 from statistics import mean
 
@@ -230,8 +229,7 @@ def native_rd(source, endpoints, qp, quality):
     frames = []
     for unit, packet in zip(units, packets, strict=True):
         frames.extend(clone_frames(endpoints.decode_native(unit, packet), unit, source))
-    rows = score_clip(source, units, list(map(len, packets)), frames, qp, endpoints.case.name, 1, quality)
-    return rows, [sha256(packet).hexdigest() for packet in packets]
+    return score_clip(source, units, list(map(len, packets)), frames, qp, endpoints.case.name, 1, quality)
 
 
 def exact_tuple(left, right, label):

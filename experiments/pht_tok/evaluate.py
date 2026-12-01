@@ -141,7 +141,7 @@ def run_native_baseline(weights: Path, backend: str, sources: list[Source], qps:
                         quality: Quality) -> list[dict]:
     endpoints = Endpoints(weights, Case(backend))
     return [row for qp in qps for source in sources
-            for row in native_rd(source, endpoints, qp, quality)[0]]
+            for row in native_rd(source, endpoints, qp, quality)]
 
 
 def push_prefixes(ep, stream, unit, check_receiver=None, *, commit=True):
@@ -447,7 +447,6 @@ def run_evaluation(base_weights: Path, output: Path, qps: list[int],
     quality = Quality()
     native: dict[str, list[dict]] = {}
     all_curves: list[dict] = []
-    checks = []
     for label, weights, case in specs:
         assert case.mode is not None
         if case.backend not in native:
@@ -466,12 +465,14 @@ def run_evaluation(base_weights: Path, output: Path, qps: list[int],
         write_json(output / "units" / f"{name}.json", {"pixel_reads": reads, "units": rows})
         all_curves.extend(summary["curves"])
         print(f"[{split}] {name} {summary['stage_bd'].get(str(layers), {}).get('global_psnr')}", flush=True)
-        if engineering:
-            check = verify_engineering_gates(weights, case.backend, layers, case.reference, sources, qps)
-            checks.append(check | {"label": label})
-            print(f"[Engineering] {name}", flush=True)
     write_csv(output / f"{split}_curves.csv", all_curves)
-    if checks:
+    if engineering:
+        checks = []
+        for label, weights, case in specs:
+            assert case.mode is not None
+            check = verify_engineering_gates(weights, case.backend, case.mode.layers, case.reference, sources, qps)
+            checks.append(check | {"label": label})
+            print(f"[Engineering] {check['backend']} {check['layers']} {label}", flush=True)
         write_json(output / "engineering_verification.json", {"reads": reads, "checks": checks})
 
 
