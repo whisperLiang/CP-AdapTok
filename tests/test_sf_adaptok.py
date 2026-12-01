@@ -1,6 +1,8 @@
 """SF-AdapTok streaming, token, quantization, and training contracts."""
 
 import random
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -291,6 +293,12 @@ def test_sf_pretrained_checkpoint_load_and_1080p_vram_gate():
     ckpt = ROOT / "checkpoints/original_adaptok_official/c514b22615a140c06f4c9792e93cbef9e5c79f32/model.safetensors"
     if not ckpt.is_file():
         pytest.skip("Official AdapTok checkpoint not present")
+    # Measure in a fresh CUDA process with its own allocator and library state.
+    subprocess.run([sys.executable, "-m", "tests.test_sf_adaptok"], cwd=ROOT, check=True)
+
+
+@torch.inference_mode()
+def _check_official_foundation_peak():
     cfg = SFAdapTokConfig.from_yaml(ROOT / "configs/sf_adaptok_1080p.yaml")
     model = SFAdapTok(cfg, load_pretrained=True).to(device="cuda", dtype=torch.bfloat16).eval()
     torch.cuda.empty_cache()
@@ -302,3 +310,7 @@ def test_sf_pretrained_checkpoint_load_and_1080p_vram_gate():
     peak_gb = torch.cuda.max_memory_allocated() / (1024**3)
     assert dec.reconstruction.shape == (1, 3, 4, 1080, 1920)
     assert peak_gb < 2.8, f"1080p BF16 streaming peak VRAM {peak_gb:.2f} GB exceeded 2.8 GB gate"
+
+
+if __name__ == "__main__":
+    _check_official_foundation_peak()

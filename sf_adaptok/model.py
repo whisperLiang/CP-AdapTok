@@ -69,7 +69,7 @@ class _BaseAnchorLatentProjector(nn.Module):
 
 
 class SFAdapTok(nn.Module):
-    """Seamless Foundation + Spatiotemporal Detail 1080p video tokenizer (arch: v5_sf_adaptok)."""
+    """Seamless Foundation and spatiotemporal detail tokenizer for 1080p video."""
 
     def __init__(self, config: SFAdapTokConfig | None = None, *, load_pretrained: bool = True):
         super().__init__()

@@ -8,6 +8,12 @@ cutlass="$(realpath "${CUTLASS_HOME:?set CUTLASS_HOME to the pinned CUTLASS chec
 export CUDA_HOME="$(realpath "${CUDA_HOME:?set CUDA_HOME to the CUDA toolkit}")"
 export PATH="$(dirname "$python_bin"):$CUDA_HOME/bin:$PATH"
 export MAX_JOBS="${MAX_JOBS:-6}"
+site_packages="$("$python_bin" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+for headers in "$site_packages"/nvidia/*/include; do
+  if [[ -d "$headers" ]]; then
+    export CPLUS_INCLUDE_PATH="$headers${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
+  fi
+done
 
 "$python_bin" - "$cutlass" <<'PY'
 import json

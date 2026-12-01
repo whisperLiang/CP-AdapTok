@@ -82,3 +82,45 @@ python -m build --wheel
 ```
 
 默认 CI 在 CPU 环境运行分词器、数据和指标测试并安装独立 wheel。官方权重集成用 `integration` 标记，GPU 用 `gpu` 标记。完整配对命令见重构报告。 [配对数据与验收](../results/sf_adaptok/refactoring_report.md)
+
+## 冻结基线配对
+
+从当前仓库根目录运行。先设置环境与资产变量，并选用同一支持 CUDA 的 Python 环境。冻结代码解包至临时目录。
+
+```bash
+export OMP_NUM_THREADS=4
+repo="$PWD"
+base=22b847b47605132f38e35f02b99d39c8eb25bc58
+pair="$(mktemp -d)"
+mkdir -p "$pair/base/checkpoints"
+git archive "$base" | tar -x -C "$pair/base"
+rmdir "$pair/base/third_party/DCVC"
+ln -s "$repo/third_party/DCVC" "$pair/base/third_party/DCVC"
+ln -s "$repo/checkpoints/original_adaptok_official" "$pair/base/checkpoints/original_adaptok_official"
+
+sed -e 's/from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState/from fast_hd import SFAdapTok, SFAdapTokConfig, WinStateCache as StreamState/' \
+    -e 's/from sf_adaptok.adversarial/from fast_hd.win_gan/' \
+    -e 's/from sf_adaptok.losses/from fast_hd.sf_losses/' \
+    -e 's/from sf_adaptok.quantization/from fast_hd.win_quantization/' \
+    tests/refactor_evidence.py > "$pair/base/tests/refactor_evidence.py"
+sed -e 's/from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState/from fast_hd import SFAdapTok, SFAdapTokConfig, WinStateCache as StreamState/' \
+    -e 's/from sf_adaptok.layers import BLOCK_FRAMES/from fast_hd.stem import BLOCK_FRAMES/' \
+    scripts/benchmark.py > "$pair/base/scripts/bench_pair.py"
+
+(
+  cd "$pair/base"
+  python -m tests.refactor_evidence --config configs/sf_adaptok_1080p.yaml \
+    --checkpoint "$SF_PT" --stage1 "$SF_S1" --foundation "$FOUNDATION" --output "$pair/before"
+  python -m scripts.evaluate_sf_adaptok --checkpoint "$SF_PT" --output "$pair/before-eval"
+  python -m scripts.bench_pair --checkpoint "$SF_PT" --adaptive-budgets 4320 51840 86400 \
+    --output "$pair/before-runtime.json"
+)
+python -m tests.refactor_evidence --config configs/sf_adaptok_1080p.yaml \
+  --checkpoint "$SF_PT" --stage1 "$SF_S1" --foundation "$FOUNDATION" \
+  --output "$pair/after" --compare-to "$pair/before"
+python -m scripts.evaluate --checkpoint "$SF_PT" --output "$pair/after-eval"
+python -m scripts.benchmark --checkpoint "$SF_PT" --adaptive-budgets 4320 51840 86400 \
+  --output "$pair/after-runtime.json"
+```
+
+保持单卡 H100 独占并依序执行两组测速。每个时长和预算都使用两 Chunk 预热、五轮同步测量和固定随机种子。`after-comparison.json` 记录实际相等的整数张量与逐元素摘要数量。前后报告的 `scenes_16f` 和 `cohort_174f` 字段可以直接比较。
