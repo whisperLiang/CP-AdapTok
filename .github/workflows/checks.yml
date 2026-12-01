@@ -21,14 +21,10 @@ jobs:
           python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e '.[dev]' pybind11==3.1.0
       - name: Build CPU entropy extensions
-        run: |
-          (cd third_party/DCVC/src/cpp && python setup.py build_ext \
-            --build-lib "$GITHUB_WORKSPACE/.build/pht-tok/pht/site" \
-            --build-temp "$GITHUB_WORKSPACE/.build/dcvc-rans")
-          bash experiments/pht_tok/native/build_entropy.sh
+        run: bash experiments/pht_tok/native/build.sh cpu
       - name: Check the retained implementations
         env:
-          PYTHONPATH: .build/pht-tok/pht/site:.
+          PYTHONPATH: .build/pht-tok/cpu/site:.
           OMP_NUM_THREADS: "4"
         run: |
           python -m pytest -q -rs -m 'not gpu'
