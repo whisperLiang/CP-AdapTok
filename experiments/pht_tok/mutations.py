@@ -61,8 +61,9 @@ MUTATIONS = (
              "        analysis = self.adapter.analyze(frames, qp)", CAUSAL, True),
     Mutation("decode_old_layers_again", "pht_tok/codec.py", "        self.pending.clear()\n        return self.stage",
              "        return self.stage", INCREMENTAL, True),
-    Mutation("pretend_full_synthesis_on_prefix", "pht_tok/official_adapter.py",
-             "return self.reconstruct(groups, header.qp", "return self.reconstruct(GROUPS, header.qp",
+    Mutation("pretend_full_synthesis_on_prefix", "pht_tok/codec.py",
+             "self.peer.adapter.render(self.header, self.stage, self.residuals(), display=display)",
+             "self.peer.adapter.render(self.header, self.header.mode.layers, self.residuals(), display=display)",
              INCREMENTAL, True),
     Mutation("allow_unconfirmed_reference", "pht_tok/codec.py",
              '            raise MissingReference("required reference chunk or version is missing")',
@@ -130,6 +131,7 @@ def main():
         result = execute(mutation)
         rows.append(result)
         print(result["name"], result["killed"], flush=True)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(rows, indent=2) + "\n")
     if not all(row["killed"] for row in rows):
         raise SystemExit(1)
