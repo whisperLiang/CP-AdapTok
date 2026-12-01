@@ -1,28 +1,23 @@
-# PHT-Tok 架构
+# PHT-Tok architecture
 
-## 原生推理接入
+`CodecConfig` resolves backend, partition size and reference cut. `PHTTok` converts RGB, manages independent native endpoints and returns immutable byte boundaries. It supports explicit checkpoint directories and verifies the published bundle when a profile is selected.
 
-同一个 HT-S 分析图将连续八帧映射到主潜变量和超先验。官方 CUDA 卷积、时序特征、权重、残差量化和重建头继续执行。接管层可读取各掩码组的整数残差、超先验、尺度索引、跳过掩码和条件参数。原生 1080p 的实际主潜变量是 `[1, 256, 68, 120]`，超先验是 `[1, 128, 17, 30]`。
+A prediction unit uses the official DCVC-UF encoder, hyperprior, spatial prior and native quantized symbols. `Layout` orders each native mask by dyadic channel bands within its 64-channel quadrant. The native `PartitionPlan` and signed rANS bank pack a hyperprior record followed by 8 or 16 independent records. The decoder processes complete records as they arrive and can keep rendering later prefixes after committing the reference once.
 
-PHT CUDA 扩展只在本地构建目录应用补丁。官方原始源码和独立构建用作对照。实验中发现原生 TensorPool 的跨代理复用能覆盖活跃先验。补丁为每个 HT-S 分配阶段隔离工作缓冲区，并保留 CUDA Graph。PyTorch 可读诊断使用了相同参考，仍测到若干 FP16 舍入差异。逐值验收采用原生 CUDA 路径。
+| Record | LD | HT-S |
+|---|---:|---:|
+| PHT2 8 stages | 4 | 6 |
+| PHT2 16 stages | 7 | 8 |
+| Independent I-frame | 5 (PHT2) | 3 (original PHT1 refresh marker) |
 
-## 渐进符号
+The wire preserves the 32-byte header, its 4-byte CRC, each record's length and CRC, and the checkpoint-dependent model ID rule. PHT2 CRCs include the record index. Unused prediction IDs 1 and 2 are retired. The HT-S refresh marker and model identifier salt are kept for existing streams.
 
-| 模式 | 前缀 1 至 4 | 重建条件 |
-|---|---|---|
-| P1 | 按官方顺序加入四组互补空间掩码 | 已收符号按组累计，未收位置用条件均值生成显示图像 |
-| P2 | 同一有符号残差从 8 宽整数区间细化到 4、2、1 | 从收到的区间构造残差代表值，每次按四组顺序重算局部均值 |
+A complete I-frame can establish or refresh a peer's reference. A prediction header identifies the required parent chunk, reference version, geometry and cut. Receiver and sender commit the same reference at the negotiated prefix, with optional display refinement above and below that cut. A receiver that missed the reference needs an independent refresh before resuming. The code exercises loss recovery, arbitrary fragment boundaries and duplicate fragments at a known offset.
 
-HT-S 的四组共享超先验和时序条件确定的尺度。组间空间先验根据当前已恢复的值预测均值。P1 的补全在临时状态上运行，随后恢复已收组的累计状态。P2 的细化 CDF 根据父区间和原生尺度从离散 CDF 计算，并显式分配官方 escape 概率。区间覆盖 `[-128, 127]`，每个有效编码整数在 Full 恢复。固定权重协议省去位置或精度表信令。
+Reference equivalence is defined at zero tolerance for the same software and GPU. HT-S encodes one jointly available chunk of up to eight frames. The experiment path uses the same production codec for A0–A4. The profiles select weights, and the training objectives stay in the experiment package.
 
-## 位流格式
+## Downstream
 
-每个块以 `PHT1` 开头。32 字节头部和 4 字节 CRC 记录模型标识、时空尺寸、有效帧数、QP、块标识、父参考和版本、编码类型、参考前缀和记忆重置标记。P 块依次含一条超先验记录和四条质量记录。I 块含一条独立官方 SPS/IP 记录。每条记录用 4 字节长度和 4 字节 CRC32 限定，负载使用完整 rANS 结束状态。
+AdaptiveTokStream's checked-out submodule pins `73946752f8f8b6fe2c93a9954faa7140c1e3c458`. Its production adapter uses explicit 8/16-stage modes and fixed reference cuts. Private imports used by that checkout are `PHTTok._mode`, `centered_yuv`, `official_settings`, `PHTEncoder`, `PHTDecoder`, `ChunkHeader` and `NativeEntropy.y_tables/z_tables`. The checkpoint manifest and native CUDA patch paths are stable.
 
-`Chunk.prefix_boundaries` 给出四个可显示的独立字节前缀。块头在生产时一次写定。接收器缓冲未满一层的尾字节，验证已完成层的 CRC，并逐层解码。P1 的每层写入对应的整数位置。P2 只熵解码尚未收到的细化位。显示会调用原生非线性 Decoder，重复显示同一前缀时重用缓存。
-
-## 参考与传输
-
-发送端和接收端在收到约定的 `k_ref` 时形成各自的公共状态快照。增强显示可以继续写解码工作缓冲。公共状态快照保留完整的有效历史分支，包含普通参考的 memory 与 feature，或刷新后由 I adaptor 消费的特征。下一个块先校验块 ID 和刷新版本，再从快照计算上下文。缺失参考时，接收端显式拒绝后续依赖块，并可从带完整官方 I 记录的独立刷新继续。
-
-网络模拟用真实编码字节、分包、独立接收和播放截止时间。编码前的 QP 控制只读取已经到达的反馈与本地预测的发送积压。编码结束后选择物理字节前缀。已有显示会话在后续块接管工作区后过期。
+When bumping the pin, take `load_cohort_sources("calibration")` and `Quality` from `experiments.pht_tok.replay`. Take `evaluate_progressive_method` and `summarize_evaluation` from `experiments.pht_tok.evaluate`. Set `layers` and `reference_layers` explicitly for reproducibility. PHT1 prediction or PRECISION reproduction requires the archive tag.

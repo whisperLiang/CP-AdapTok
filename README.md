@@ -1,27 +1,54 @@
 # PHT-Tok
 
-PHT-Tok 复用 Microsoft DCVC-UF 的官方 LD 与 HT-S 权重，在原生整数残差上生成可按字节截断的实际 rANS 码流。LD 每次编码一个 P 帧。HT-S 每次联合编码八个 P 帧，尾块只重复末帧，输出裁回有效帧数。
+PHT-Tok uses ordered regions of the quantized DCVC-UF latent to encode a video unit once and progressively reconstruct it from real byte prefixes. The decoder processes newly arrived entropy records and anchors the next unit to a fixed, negotiated prefix. Independent CUDA sender and receiver instances can switch display budgets without changing that reference.
 
-```python
+## Backends and weights
+
+| Backend | Coded prediction unit | PSNR profile (A3) | Perceptual profile (A4) |
+|---|---:|---:|---:|
+| LD | 1 frame | 8 stages, reference 5 | 8 stages, reference 5 |
+| HT-S | 8 frames | 16 stages, reference 8 | 8 stages, reference 4 |
+
+Both backends support 8 and 16 stages. The 16-stage reference is 10 for LD and 8 for HT-S. The 16-stage A4 runs remain exploratory. Native 1920×1080 inputs have no spatial resizing. HT-S may pad the final unit and return its valid frames only.
+
+## Install and build
+
+Use a Git checkout with recursive submodules. Install the pinned PyTorch, CUDA, CUTLASS and Python dependencies listed in the [reproduction commands](reproduction_commands.md). The editable installation resolves the pinned upstream sources, checkpoint manifest and dataset locks from the checkout.
+
+~~~sh
+git submodule update --init --recursive
+python -m pip install -e '.[dev,eval]'
+bash experiments/pht_tok/native/build.sh dual
+export PYTHONPATH="$PWD/.build/pht-tok/dual/site:$PWD"
+~~~
+
+Use the published image checkpoint and the selected backend checkpoint in the same directory. The [checkpoint manifest](results/pht_tok/ordered/checkpoint_manifest.json) records the SHA256 values for A3 and A4. Setting a profile verifies both files. The API also accepts an explicit bundle without a profile for official-weight controls and research checkpoints.
+
+~~~sh
+python -m pht_tok --backend ld --profile psnr --layers 8 --reference-layers 5 \
+  --checkpoint /path/to/a3 --input /path/to/video.mp4 --qp 32 --device cuda \
+  --output .build/pht-tok/demo
+~~~
+
+~~~python
 from pht_tok import PHTTok
 
-codec = PHTTok("ld", checkpoint="/path/to/checkpoints", device="cuda")
-anchor = codec.encode(first_frame, qp=32)
-codec.decode(anchor.data)
-encoded = codec.encode(next_frame, qp=32)
-payload = encoded.prefix(max_bytes=encoded.prefix_boundaries[0])
-decoded = codec.decode(payload)
-```
+sender = PHTTok(backend="hts", profile="psnr", checkpoint="/path/to/a3")
+receiver = PHTTok(backend="hts", profile="psnr", checkpoint="/path/to/a3")
 
-RGB 输入形状为 `T,3,H,W`，支持 `uint8` 以及范围为 `[0,1]` 的浮点张量。编码和解码的参考状态独立，可以分别由发送端和接收端的实例持有。HT-S 默认生成四档 PHT1 前缀。设置 `layers=8` 可启用八档 PHT2 前缀。参考层设置为全部层时，完整传输按官方参考闭环运行。可变预算链路须交付配置的固定参考层。
+receiver.decode(sender.encode(rgb[:1], qp=32).data)
+chunk = sender.encode(rgb[1:9], qp=32)
+end = chunk.prefix_boundaries[sender.reference_layers - 1]
+preview = receiver.decode(chunk.data[:end])
+full = receiver.decode(chunk.data[end:], new_unit=False, offset=end)
+~~~
 
-```bash
-python -m pht_tok --backend ld --mode progressive --input /path/to/clip.mp4 \
-  --checkpoint /path/to/checkpoints --qp 32 --device cuda --benchmark --output /path/to/streams
-python -m benchmarks pht-evaluate --help
-```
+`rgb` has shape `T,3,H,W`. Use `uint8` or floating point RGB in [0, 1]. Native DCVC-UF CLI control uses `--mode native` with official weights.
 
-- [统一版验收](results/pht_tok/unified/final_report.md)
-- [后端与码流契约](results/pht_tok/unified/backend_contract.md)
-- [构建、复测和图表命令](results/pht_tok/unified/reproduction_commands.md)
-- [原始 HT-S 研究报告](results/pht_tok/final_report.md)
+## Reproduce and inspect
+
+- Stage 0 and A1–A4 use `python -m benchmarks train`. The six production evaluation configurations share `evaluate`, `runtime`, `network`, `compare` and `figures`. [Experiment guide](experiments/pht_tok/README.md)
+- Published full PSNR BD-Rate on 174 native Validation frames was −0.25% and −0.04% for A3 HT-S L8/L16, +1.56% and +2.58% for A3 LD L8/L16, and +4.14% / +6.12% for A4 HT-S / LD L8. [Published A0–A4 evidence](results/pht_tok/ordered/final_report.md)
+- The cleanup report records the same-host byte, reconstruction, reference, rate–distortion and timing gates. [Cleanup acceptance](results/cleanup/final_report.md)
+
+Reference consistency was evaluated on the same hardware and software stack. Some adjacent display stages have local quality reversals. AdapTok comparisons use fixed-width token accounting. Dynamic results come from packet-level replay of five traces with a 500 ms playout buffer. Test pixels remain sealed. [Codec and wire contract](experiments/pht_tok/architecture.md)
