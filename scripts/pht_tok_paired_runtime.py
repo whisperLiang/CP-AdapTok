@@ -103,13 +103,15 @@ def main() -> None:
     while len(pairs) < args.pairs:
         if time.monotonic() >= deadline:
             raise RuntimeError(f"only {len(pairs)} uncontended pairs completed")
+        wait_for_idle(args.device, deadline)
         with args.lock.open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 time.sleep(1)
                 continue
-            wait_for_idle(args.device, deadline)
+            if gpu_processes(args.device):
+                continue
             attempts += 1
             order = ("before", "after") if len(pairs) % 2 == 0 else ("after", "before")
             rows: dict = {"order": order, "attempt": attempts}
