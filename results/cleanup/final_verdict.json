@@ -1,0 +1,30 @@
+{
+  "verdicts": {
+    "Repository Cleanup Verdict": "PASS",
+    "Production Codec Simplification Verdict": "PASS",
+    "Training Pipeline Unification Verdict": "PASS",
+    "Evaluation Pipeline Unification Verdict": "PASS",
+    "Native Extension Build Verdict": "PASS",
+    "Bitstream Equivalence Verdict": "PASS",
+    "Reconstruction Equivalence Verdict": "PASS",
+    "Reference State Verdict": "PASS",
+    "Rate-Distortion Regression Verdict": "PASS",
+    "H100 Performance Verdict": "PASS",
+    "Dynamic Network Regression Verdict": "PASS",
+    "Data Isolation Verdict": "PASS",
+    "Downstream Compatibility Verdict": "PASS",
+    "Overall Verdict": "PASS"
+  },
+  "archive_tag": "archive/pht-tok-ordered-pre-cleanup",
+  "tested_code_commit": "e0beefc38ec87f4f4d43a514f11ab3c0bc3603e8",
+  "base_commit": "73946752f8f8b6fe2c93a9954faa7140c1e3c458",
+  "target_branch": "experiment/pht-tok-ordered",
+  "origin_before_release": {
+    "refs/heads/experiment/pht-tok-ordered": "73946752f8f8b6fe2c93a9954faa7140c1e3c458",
+    "refs/heads/main": "a1c1997c2117321d26ffbedcbe2d433d560904df"
+  },
+  "test_pixel_reads": 0,
+  "optimizer_updates": 0,
+  "push_gate_open": true,
+  "required_engineering_gates": 13
+}
