@@ -7,7 +7,7 @@ Run from the repository root. The reference environment uses Python 3.12, PyTorc
 ~~~sh
 git submodule update --init --recursive
 python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu130
-python -m pip install -r configs/baselines/native-requirements.txt ninja psutil
+python -m pip install -r configs/baselines/native-requirements.txt
 python -m pip install -e '.[dev,eval]'
 export PYTHON_BIN="$(command -v python)"
 export CUDA_HOME=/path/to/cuda-13.0
