@@ -16,7 +16,7 @@ from pht_tok.official_adapter import require_centered_frames
 @pytest.mark.parametrize(("backend", "options", "message"), [
     ("other", {}, "backend"),
     ("ld", {"layers": 4}, "layer counts"),
-    ("hts", {"reference_layers": 9}, "reference_layers"),
+    ("hts", {"layers": 8, "reference_layers": 9}, "reference_layers"),
     ("ld", {}, "require CUDA"),
 ])
 def test_public_api_rejects_invalid_backend_settings_without_loading_weights(backend, options, message):
@@ -52,3 +52,27 @@ def test_cli_reads_only_requested_frames_and_accounts_written_bytes(tmp_path):
     ledger = json.loads((args.output / "units.json").read_text())["units"]
     assert ledger[0]["bytes"] == len((args.output / ledger[0]["file"]).read_bytes()) == 4
     assert ledger[0]["encode_ms"] == 1 and ledger[0]["decode_ms"] == 2
+
+
+@pytest.mark.parametrize(("backend", "profile", "layers", "reference"), [
+    ("ld", "psnr", 8, 5), ("hts", "psnr", 16, 8),
+    ("ld", "perceptual", 8, 5), ("hts", "perceptual", 8, 4),
+])
+def test_profile_resolves_recommended_layers_and_reference(backend, profile, layers, reference):
+    from pht_tok.config import CodecConfig
+
+    default = CodecConfig(backend, profile=profile)
+    assert (default.mode.layers, default.reference_layers) == (layers, reference)
+    explicit = CodecConfig(backend, layers=16, reference_layers=1, profile=profile)
+    assert (explicit.mode.layers, explicit.reference_layers) == (16, 1)
+
+
+def test_explicit_profile_refuses_a_checkpoint_with_a_different_digest(tmp_path, monkeypatch):
+    from pht_tok.config import checkpoint_directory
+
+    monkeypatch.setattr("pht_tok.config.profile_hashes", lambda *_: {
+        "cvpr2026_image.pth.tar": "0" * 64, "cvpr2026_video_ld.pth.tar": "1" * 64,
+    })
+    (tmp_path / "cvpr2026_image.pth.tar").write_bytes(b"not the official intra weights")
+    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_image"):
+        checkpoint_directory(tmp_path, "ld", "psnr")

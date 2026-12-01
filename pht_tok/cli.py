@@ -14,7 +14,8 @@ from common.artifacts import write_json
 from common.data import require_unsealed_path
 from common.performance import timed
 from common.video import VideoSpec, read_video
-from pht_tok.api import NATIVE_FRAMES, PHTTok, official_settings
+from pht_tok.api import PHTTok, official_settings
+from pht_tok.config import NATIVE_FRAMES, PROFILES, QP_RANGE, CodecConfig
 from third_party.DCVC.src.utils.common import set_torch_env
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
@@ -56,7 +57,7 @@ def run_native(clip, units, checkpoint, skip, args):
 
 
 def run_progressive(clip, units, checkpoint, args):
-    tx = PHTTok(args.backend, checkpoint, args.device, layers=args.layers, reference_layers=args.reference_layers)
+    tx = PHTTok(args.backend, checkpoint, args.device, profile=args.profile, layers=args.layers, reference_layers=args.reference_layers)
     for unit in units:
         encode = partial(tx.encode, qp=args.qp, intra=unit.intra, reset=unit.reset)
         packet, enc = timed(encode, clip[unit.start:unit.start + unit.valid])
@@ -75,19 +76,29 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=NATIVE_FRAMES, required=True)
     parser.add_argument("--mode", choices=("native", "progressive"), default="progressive")
+    parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--qp", type=int, choices=range(64), metavar="0–63", default=32)
+    parser.add_argument("--qp", type=int, choices=QP_RANGE, metavar="0–63", default=32)
     parser.add_argument("--budget-bytes", type=int)
-    parser.add_argument("--output", type=Path, required=True, help="directory for the physical access units")
+    parser.add_argument("--output", type=Path, default=Path(".build/pht-tok/cli"), help="directory for the physical access units")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--frames", type=int)
-    parser.add_argument("--layers", type=int, choices=(4, 8))
+    parser.add_argument("--layers", type=int, choices=(4, 8, 16))
     parser.add_argument("--reference-layers", type=int)
     args = parser.parse_args()
-    if args.mode == "native" and any(value is not None for value in (args.budget_bytes, args.layers, args.reference_layers)):
-        parser.error("budget and layer options apply to progressive mode")
+    if args.mode == "native" and any(value is not None for value in (args.budget_bytes, args.layers, args.reference_layers, args.profile)):
+        parser.error("budget, profile and layer options apply to progressive mode")
+    if args.frames is not None and args.frames < 1:
+        parser.error("--frames must be positive")
+    if args.budget_bytes is not None and args.budget_bytes < 0:
+        parser.error("--budget-bytes must be nonnegative")
+    if args.mode == "progressive":
+        try:
+            CodecConfig(args.backend, args.layers, args.reference_layers, args.profile)
+        except ValueError as error:
+            parser.error(str(error))
     return args
 
 

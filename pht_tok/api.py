@@ -8,13 +8,11 @@ import torch
 from torch import Tensor
 
 from baselines.dcvc_uf.native import NativeNetworks
-from common.inputs import json_at
-from common.paths import ROOT
 from pht_tok.bitstream import Chunk, Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
+from pht_tok.config import NATIVE_FRAMES as NATIVE_FRAMES
+from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD, CodecConfig, checkpoint_directory
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb
-
-NATIVE_FRAMES = {"ld": 1, "hts": 8}
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,21 +27,18 @@ class PHTTok:
     """One I-frame followed by LD frames or HT-S chunks of up to eight RGB frames."""
 
     def __init__(self, backend: str, checkpoint: str | Path, device: str = "cuda", *,
-                 layers: int | None = None, reference_layers: int | None = None) -> None:
-        if backend not in NATIVE_FRAMES:
-            raise ValueError("backend must be ld or hts")
-        self.mode = self._mode(backend, layers)
-        self.reference_layers = reference_layers if reference_layers is not None else {Mode.MASK: 2}.get(self.mode, 1)
-        if not 1 <= self.reference_layers <= self.mode.layers:
-            raise ValueError("reference_layers must select a legal prefix")
+                 profile: str | None = None, layers: int | None = None,
+                 reference_layers: int | None = None) -> None:
+        self.config = CodecConfig(backend, layers, reference_layers, profile)
+        self.mode = self.config.mode
+        self.reference_layers = self.config.reference_layers
         placement = torch.device(device)
         if placement.type != "cuda" or not torch.cuda.is_available():
             raise ValueError("the official inference backends require CUDA")
-        self.stream = torch.cuda.Stream(device=placement)
         self.backend = backend
-        checkpoint = Path(checkpoint)
-        self.weights = checkpoint.parent if checkpoint.is_file() else checkpoint
-        self.skip = official_settings()["skip_threshold"]
+        self.weights = checkpoint_directory(Path(checkpoint), backend, profile)
+        self.stream = torch.cuda.Stream(device=placement)
+        self.skip = SKIP_THRESHOLD
         self.model_id = model_identifier(self.weights, self.skip, self.backend)
         self.tx: PHTEncoder | None = None
         self.rx: PHTDecoder | None = None
@@ -51,13 +46,7 @@ class PHTTok:
 
     @staticmethod
     def _mode(backend: str, layers: int | None) -> Mode:
-        if backend == "ld" and layers in (None, 8, 16):
-            return Mode.LD_MASK_16 if layers == 16 else Mode.LD_MASK
-        if backend == "hts" and layers in (None, 4, 8, 16):
-            if layers == 16:
-                return Mode.MASK_16
-            return Mode.MASK_FINE if layers == 8 else Mode.MASK
-        raise ValueError("layer counts are 8 or 16 for LD and 4, 8 or 16 for HT-S")
+        return CodecConfig(backend, layers).mode
 
     @contextmanager
     def _device_stream(self):
@@ -105,7 +94,8 @@ class PHTTok:
 
 
 def official_settings():
-    return json_at(ROOT / "configs/pht_tok/protocol.json")["official_settings"]
+    return {"skip_threshold": SKIP_THRESHOLD, "reset_interval": RESET_INTERVAL,
+            "initial_intra": True, "periodic_intra": False}
 
 
 def centered_yuv(video: Tensor, maximum: int, device: torch.device) -> Tensor:
