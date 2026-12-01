@@ -54,6 +54,9 @@ extend-exclude = ["third_party"]
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["sf_adaptok", "baselines", "common", "scripts", "tests", "third_party"]
+
 [tool.mypy]
 python_version = "3.10"
 explicit_package_bases = true
