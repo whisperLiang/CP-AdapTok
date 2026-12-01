@@ -1,0 +1,2522 @@
+{
+  "baseline_commit": "22b847b47605132f38e35f02b99d39c8eb25bc58",
+  "environment": {
+    "gpu": "NVIDIA H100 PCIe",
+    "cuda": "13.0",
+    "driver": "580.159.03",
+    "torch": "2.9.1+cu130",
+    "tf32_matmul": false,
+    "tf32_cudnn": false,
+    "attention": "PyTorch SDPA dispatcher",
+    "compile": "eager",
+    "python": "3.12.13",
+    "cudnn": 91300,
+    "dtype": "bf16",
+    "height": 1080,
+    "width": 1920,
+    "seed": 42,
+    "input_sha256": "1969cab4c81df6811325fdbfbd3f1f6d322662450162476eed3b4392d14d6167",
+    "input": "resident synthetic block repeated with streaming state",
+    "checkpoint_sha256": "2cebc2f5afbb6a54eb995589a87cc08824ffe760ccf2b7612acb3ce08e0978ce",
+    "repeats": 5,
+    "warmup_chunks": 2
+  },
+  "measurement": {
+    "round_pairing": "within identical (mode, tokens, frames), pairs are indexed by run order",
+    "sole_compute_process_at_each_start": true,
+    "latency_limit_pct": 5.0,
+    "peak_memory_limit_pct": 3.0
+  },
+  "worst_change_percent": {
+    "encode_median_latency_change_percent": 0.4622642091388185,
+    "decode_median_latency_change_percent": 0.5566975616714265,
+    "serial_median_latency_change_percent": 0.2985521792172374,
+    "encode_paired_round_median_change_percent": 0.3608647670814813,
+    "decode_paired_round_median_change_percent": 0.379006075424293,
+    "serial_paired_round_median_change_percent": 0.3286872022782328,
+    "median_peak_change_percent": 0.011009145116225305,
+    "max_peak_change_percent": 0.011009145116225305
+  },
+  "pairs": [
+    {
+      "mode": "uniform",
+      "tier": 0,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 2160,
+      "actual_tokens": 8640,
+      "changes": {
+        "encode_median_latency_change_percent": 0.4622642091388185,
+        "decode_median_latency_change_percent": 0.17885753245012737,
+        "serial_median_latency_change_percent": 0.2836642589605365,
+        "encode_paired_round_median_change_percent": 0.3428916516202918,
+        "decode_paired_round_median_change_percent": 0.20207578159088246,
+        "serial_paired_round_median_change_percent": 0.2550454999513896,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 0,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 2160,
+        "actual_tokens": 8640,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.64570331573486,
+        "decode_ms_per_chunk": 88.33046340942383,
+        "serial_ms_per_chunk": 141.9897892337758,
+        "encode_fps": 74.56328750986394,
+        "decode_fps": 45.28449014763401,
+        "serial_fps": 28.17103977395369,
+        "rounds": [
+          {
+            "encode_ms": 214.44595336914062,
+            "decode_ms": 352.74281311035156,
+            "serial_ms": 567.2313619870692,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.18783950805664,
+            "decode_ms": 354.6828842163086,
+            "serial_ms": 568.9176800660789,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.83520126342773,
+            "decode_ms": 351.3041687011719,
+            "serial_ms": 566.2089120596647,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.58281326293945,
+            "decode_ms": 353.3218536376953,
+            "serial_ms": 567.9591569351032,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.2018280029297,
+            "decode_ms": 354.85302734375,
+            "serial_ms": 570.1044930610806,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 0,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 2160,
+        "actual_tokens": 8640,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.8936882019043,
+        "decode_ms_per_chunk": 88.48844909667969,
+        "serial_ms_per_chunk": 142.39256351720542,
+        "encode_fps": 74.22019411650997,
+        "decode_fps": 45.203640032494256,
+        "serial_fps": 28.091354640979382,
+        "rounds": [
+          {
+            "encode_ms": 215.63853073120117,
+            "decode_ms": 355.6316833496094,
+            "serial_ms": 571.3100549764931,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.92227172851562,
+            "decode_ms": 355.3996124267578,
+            "serial_ms": 570.3686790075153,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.50064086914062,
+            "decode_ms": 352.7073974609375,
+            "serial_ms": 568.2484389981255,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.72883224487305,
+            "decode_ms": 353.2437438964844,
+            "serial_ms": 569.0186790889129,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.5747528076172,
+            "decode_ms": 353.95379638671875,
+            "serial_ms": 569.5702540688217,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 0,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 2160,
+      "actual_tokens": 69120,
+      "changes": {
+        "encode_median_latency_change_percent": 0.28297620726078776,
+        "decode_median_latency_change_percent": 0.24344853230251484,
+        "serial_median_latency_change_percent": 0.2577895399654029,
+        "encode_paired_round_median_change_percent": 0.3608647670814813,
+        "decode_paired_round_median_change_percent": 0.27401265286293164,
+        "serial_paired_round_median_change_percent": 0.3286872022782328,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 0,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 2160,
+        "actual_tokens": 69120,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.7416228055954,
+        "decode_ms_per_chunk": 88.86549115180969,
+        "serial_ms_per_chunk": 142.61108834398328,
+        "encode_fps": 74.43020495435306,
+        "decode_fps": 45.01184822313945,
+        "serial_fps": 28.048309892649094,
+        "rounds": [
+          {
+            "encode_ms": 1717.3299140930176,
+            "decode_ms": 2842.828941345215,
+            "serial_ms": 4560.32997299917,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1718.9768753051758,
+            "decode_ms": 2842.100242614746,
+            "serial_ms": 4561.241549090482,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1719.99072265625,
+            "decode_ms": 2843.8166732788086,
+            "serial_ms": 4563.938679988496,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1719.7319297790527,
+            "decode_ms": 2843.69571685791,
+            "serial_ms": 4563.554827007465,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1721.6779899597168,
+            "decode_ms": 2849.2563400268555,
+            "serial_ms": 4571.056486922316,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 0,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 2160,
+        "actual_tokens": 69120,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.89369881153107,
+        "decode_ms_per_chunk": 89.08183288574219,
+        "serial_ms_per_chunk": 142.9787248125649,
+        "encode_fps": 74.22017950536663,
+        "decode_fps": 44.90253366396789,
+        "serial_fps": 27.976190200631038,
+        "rounds": [
+          {
+            "encode_ms": 1724.5983619689941,
+            "decode_ms": 2850.61865234375,
+            "serial_ms": 4575.319194002077,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1725.218662261963,
+            "decode_ms": 2856.8077087402344,
+            "serial_ms": 4582.120910985395,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1726.1975631713867,
+            "decode_ms": 2854.230339050293,
+            "serial_ms": 4580.5248559918255,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1718.3489608764648,
+            "decode_ms": 2842.0927963256836,
+            "serial_ms": 4560.534595977515,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1716.8161277770996,
+            "decode_ms": 2843.7350692749023,
+            "serial_ms": 4560.644902987406,
+            "actual_tokens_per_chunk": 2160,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 1,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 4320,
+      "actual_tokens": 17280,
+      "changes": {
+        "encode_median_latency_change_percent": -0.08741771326674641,
+        "decode_median_latency_change_percent": -0.048917178975771414,
+        "serial_median_latency_change_percent": -0.07650626453631348,
+        "encode_paired_round_median_change_percent": -0.11660009078899858,
+        "decode_paired_round_median_change_percent": 0.1037033180719904,
+        "serial_paired_round_median_change_percent": -0.11447451044371837,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 1,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 17280,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.84768009185791,
+        "decode_ms_per_chunk": 90.05450630187988,
+        "serial_ms_per_chunk": 143.9222159970086,
+        "encode_fps": 74.28360874928062,
+        "decode_fps": 44.417544043728775,
+        "serial_fps": 27.792790517366264,
+        "rounds": [
+          {
+            "encode_ms": 215.24393844604492,
+            "decode_ms": 360.2062072753906,
+            "serial_ms": 575.4987809341401,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.24559783935547,
+            "decode_ms": 360.70531463623047,
+            "serial_ms": 575.9993660030887,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.2008285522461,
+            "decode_ms": 358.7799072265625,
+            "serial_ms": 575.0280569773167,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.42700576782227,
+            "decode_ms": 360.21802520751953,
+            "serial_ms": 575.6888639880344,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.39072036743164,
+            "decode_ms": 361.2761917114258,
+            "serial_ms": 576.7138629453257,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 1,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 17280,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.800607681274414,
+        "decode_ms_per_chunk": 90.01045417785645,
+        "serial_ms_per_chunk": 143.8121064857114,
+        "encode_fps": 74.34860259751714,
+        "decode_fps": 44.43928248707852,
+        "serial_fps": 27.81407002335665,
+        "rounds": [
+          {
+            "encode_ms": 215.39865493774414,
+            "decode_ms": 360.6996154785156,
+            "serial_ms": 576.1394780129194,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.99462127685547,
+            "decode_ms": 357.80470275878906,
+            "serial_ms": 572.8390039876103,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.20243072509766,
+            "decode_ms": 360.0050582885742,
+            "serial_ms": 575.2484259428456,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.3903694152832,
+            "decode_ms": 360.5915832519531,
+            "serial_ms": 575.0298469793051,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.42950439453125,
+            "decode_ms": 360.0418167114258,
+            "serial_ms": 575.5184460431337,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 1,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 4320,
+      "actual_tokens": 138240,
+      "changes": {
+        "encode_median_latency_change_percent": -0.29647099398115717,
+        "decode_median_latency_change_percent": -0.2716855263488971,
+        "serial_median_latency_change_percent": -0.28287581691692765,
+        "encode_paired_round_median_change_percent": -0.33245574849685156,
+        "decode_paired_round_median_change_percent": -0.34908757505670573,
+        "serial_paired_round_median_change_percent": -0.30538985825245835,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 1,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.90902078151703,
+        "decode_ms_per_chunk": 90.53868436813354,
+        "serial_ms_per_chunk": 144.4517048439593,
+        "encode_fps": 74.19908471740261,
+        "decode_fps": 44.18001021238453,
+        "serial_fps": 27.690915827687252,
+        "rounds": [
+          {
+            "encode_ms": 1723.5512657165527,
+            "decode_ms": 2896.252716064453,
+            "serial_ms": 4619.934336980805,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1725.088665008545,
+            "decode_ms": 2897.2378997802734,
+            "serial_ms": 4622.454555006698,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1724.5706481933594,
+            "decode_ms": 2897.134101867676,
+            "serial_ms": 4621.826044982299,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1726.64790725708,
+            "decode_ms": 2902.8577880859375,
+            "serial_ms": 4629.633943899535,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1726.1513595581055,
+            "decode_ms": 2901.5530548095703,
+            "serial_ms": 4627.829515025951,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 1,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.74919617176056,
+        "decode_ms_per_chunk": 90.29270386695862,
+        "serial_ms_per_chunk": 144.04308590383152,
+        "encode_fps": 74.41971759387113,
+        "decode_fps": 44.30036790008838,
+        "serial_fps": 27.769468939804216,
+        "rounds": [
+          {
+            "encode_ms": 1719.5829238891602,
+            "decode_ms": 2886.1422576904297,
+            "serial_ms": 4605.8255260577425,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1719.2996139526367,
+            "decode_ms": 2889.458480834961,
+            "serial_ms": 4608.853670069948,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1719.974277496338,
+            "decode_ms": 2889.307586669922,
+            "serial_ms": 4609.378748922609,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1720.1654357910156,
+            "decode_ms": 2889.366523742676,
+            "serial_ms": 4609.624623088166,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1720.412670135498,
+            "decode_ms": 2890.8284912109375,
+            "serial_ms": 4611.335374065675,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 2,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 8640,
+      "actual_tokens": 34560,
+      "changes": {
+        "encode_median_latency_change_percent": -0.41831265131073714,
+        "decode_median_latency_change_percent": -0.42562917154085333,
+        "serial_median_latency_change_percent": -0.3872379331775977,
+        "encode_paired_round_median_change_percent": -0.38153427245021243,
+        "decode_paired_round_median_change_percent": -0.42562917154085333,
+        "serial_paired_round_median_change_percent": -0.3878726172232727,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 2,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 8640,
+        "actual_tokens": 34560,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.07053565979004,
+        "decode_ms_per_chunk": 93.46756935119629,
+        "serial_ms_per_chunk": 147.54946675384417,
+        "encode_fps": 73.9774435594251,
+        "decode_fps": 42.79559239387457,
+        "serial_fps": 27.109552396235863,
+        "rounds": [
+          {
+            "encode_ms": 216.28214263916016,
+            "decode_ms": 373.68534088134766,
+            "serial_ms": 590.0150840170681,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.5507469177246,
+            "decode_ms": 374.6021728515625,
+            "serial_ms": 591.2006109720096,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.8814697265625,
+            "decode_ms": 374.2710723876953,
+            "serial_ms": 590.1978670153767,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.4235496520996,
+            "decode_ms": 373.45203399658203,
+            "serial_ms": 588.9240289106965,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.32617568969727,
+            "decode_ms": 373.87027740478516,
+            "serial_ms": 590.2392120333388,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 2,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 8640,
+        "actual_tokens": 34560,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.84435176849365,
+        "decode_ms_per_chunk": 93.06974411010742,
+        "serial_ms_per_chunk": 146.97809924837202,
+        "encode_fps": 74.28820050054999,
+        "decode_fps": 42.978521518956214,
+        "serial_fps": 27.21493896339325,
+        "rounds": [
+          {
+            "encode_ms": 215.8402214050293,
+            "decode_ms": 371.83689880371094,
+            "serial_ms": 587.726577068679,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.3774070739746,
+            "decode_ms": 373.93603515625,
+            "serial_ms": 589.3565929727629,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.90845108032227,
+            "decode_ms": 372.1353530883789,
+            "serial_ms": 587.0897689601406,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 214.60163497924805,
+            "decode_ms": 373.3833541870117,
+            "serial_ms": 588.0261800484732,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 215.59222412109375,
+            "decode_ms": 372.2789764404297,
+            "serial_ms": 587.9123969934881,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 2,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 8640,
+      "actual_tokens": 276480,
+      "changes": {
+        "encode_median_latency_change_percent": -0.41311917825431754,
+        "decode_median_latency_change_percent": -0.46203388433008197,
+        "serial_median_latency_change_percent": -0.44444111740590264,
+        "encode_paired_round_median_change_percent": -0.4262276278607091,
+        "decode_paired_round_median_change_percent": -0.469161082945424,
+        "serial_paired_round_median_change_percent": -0.4541961820912044,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 2,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 8640,
+        "actual_tokens": 276480,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.0744708776474,
+        "decode_ms_per_chunk": 94.06331896781921,
+        "serial_ms_per_chunk": 148.1602344683779,
+        "encode_fps": 73.9720599217822,
+        "decode_fps": 42.52454669783099,
+        "serial_fps": 26.997797447828198,
+        "rounds": [
+          {
+            "encode_ms": 1729.685863494873,
+            "decode_ms": 3007.6693572998047,
+            "serial_ms": 4737.487328937277,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1730.3830680847168,
+            "decode_ms": 3010.6170196533203,
+            "serial_ms": 4741.127502988093,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1729.2775955200195,
+            "decode_ms": 3009.047332763672,
+            "serial_ms": 4738.451972953044,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1731.2961883544922,
+            "decode_ms": 3010.026206970215,
+            "serial_ms": 4741.4505570195615,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1731.5084533691406,
+            "decode_ms": 3011.498245239258,
+            "serial_ms": 4743.134193937294,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 2,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 8640,
+        "actual_tokens": 276480,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 53.85107886791229,
+        "decode_ms_per_chunk": 93.6287145614624,
+        "serial_ms_per_chunk": 147.50174946675543,
+        "encode_fps": 74.2789203873024,
+        "decode_fps": 42.72193652059815,
+        "serial_fps": 27.118322423026832,
+        "rounds": [
+          {
+            "encode_ms": 1722.4233589172363,
+            "decode_ms": 2997.545265197754,
+            "serial_ms": 4720.094740972854,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1723.2345237731934,
+            "decode_ms": 2995.2165756225586,
+            "serial_ms": 4718.578469008207,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1721.9069366455078,
+            "decode_ms": 2994.9300537109375,
+            "serial_ms": 4716.930105001666,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1723.8806343078613,
+            "decode_ms": 3002.427520751953,
+            "serial_ms": 4726.403365959413,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1723.8408317565918,
+            "decode_ms": 2996.118865966797,
+            "serial_ms": 4720.055982936174,
+            "actual_tokens_per_chunk": 8640,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 3,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 17280,
+      "actual_tokens": 69120,
+      "changes": {
+        "encode_median_latency_change_percent": -0.29373123679116153,
+        "decode_median_latency_change_percent": -0.5271792600714309,
+        "serial_median_latency_change_percent": -0.47209382819258794,
+        "encode_paired_round_median_change_percent": -0.4282299944449175,
+        "decode_paired_round_median_change_percent": -0.6829836619646645,
+        "serial_paired_round_median_change_percent": -0.5893365763599556,
+        "median_peak_change_percent": 0.011009145116225305,
+        "max_peak_change_percent": 0.011009145116225305
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 3,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 17280,
+        "actual_tokens": 69120,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.08482360839844,
+        "decode_ms_per_chunk": 100.04024696350098,
+        "serial_ms_per_chunk": 154.17454851558432,
+        "encode_fps": 73.95790044471678,
+        "decode_fps": 39.98390769126523,
+        "serial_fps": 25.94461951413252,
+        "rounds": [
+          {
+            "encode_ms": 217.48060989379883,
+            "decode_ms": 399.1697311401367,
+            "serial_ms": 616.6981940623373,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.09747314453125,
+            "decode_ms": 399.70281982421875,
+            "serial_ms": 615.8459059661254,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.33929443359375,
+            "decode_ms": 402.74224853515625,
+            "serial_ms": 619.1297320183367,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 217.62092971801758,
+            "decode_ms": 400.8604202270508,
+            "serial_ms": 618.5280949575827,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.08195114135742,
+            "decode_ms": 400.1609878540039,
+            "serial_ms": 616.2895010784268,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 3,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 17280,
+        "actual_tokens": 69120,
+        "median_peak_bytes": 2381409792,
+        "peak_bytes": 2381409792,
+        "encode_ms_per_chunk": 53.92595958709717,
+        "decode_ms_per_chunk": 99.51285552978516,
+        "serial_ms_per_chunk": 153.44669998739846,
+        "encode_fps": 74.17577787446693,
+        "decode_fps": 40.19581167382702,
+        "serial_fps": 26.067683438799875,
+        "rounds": [
+          {
+            "encode_ms": 215.70383834838867,
+            "decode_ms": 397.315673828125,
+            "serial_ms": 613.0637660389766,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 216.35084915161133,
+            "decode_ms": 396.79036712646484,
+            "serial_ms": 613.1850810488686,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 215.4128646850586,
+            "decode_ms": 399.99158477783203,
+            "serial_ms": 615.4476660303771,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 215.69065475463867,
+            "decode_ms": 398.0514221191406,
+            "serial_ms": 613.7867999495938,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 216.2949104309082,
+            "decode_ms": 398.92486572265625,
+            "serial_ms": 615.2608519187197,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 3,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 17280,
+      "actual_tokens": 552960,
+      "changes": {
+        "encode_median_latency_change_percent": -0.4146957013054675,
+        "decode_median_latency_change_percent": -0.4800164287287245,
+        "serial_median_latency_change_percent": -0.43898361656947715,
+        "encode_paired_round_median_change_percent": -0.49122428039954924,
+        "decode_paired_round_median_change_percent": -0.4719946786268525,
+        "serial_paired_round_median_change_percent": -0.4951032911880926,
+        "median_peak_change_percent": 0.011009145116225305,
+        "max_peak_change_percent": 0.011009145116225305
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 3,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 17280,
+        "actual_tokens": 552960,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.202067852020264,
+        "decode_ms_per_chunk": 100.58530616760254,
+        "serial_ms_per_chunk": 154.7830113740929,
+        "encode_fps": 73.7979224504976,
+        "decode_fps": 39.767239892225504,
+        "serial_fps": 25.842629397695696,
+        "rounds": [
+          {
+            "encode_ms": 1734.206745147705,
+            "decode_ms": 3218.122398376465,
+            "serial_ms": 4952.461931970902,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1734.4661712646484,
+            "decode_ms": 3214.5559005737305,
+            "serial_ms": 4949.162518023513,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1734.1984024047852,
+            "decode_ms": 3218.7297973632812,
+            "serial_ms": 4953.056363970973,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1736.5811500549316,
+            "decode_ms": 3219.7830352783203,
+            "serial_ms": 4956.49685501121,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1736.6279029846191,
+            "decode_ms": 3221.8598098754883,
+            "serial_ms": 4958.613355993293,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 3,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 17280,
+        "actual_tokens": 552960,
+        "median_peak_bytes": 2381409792,
+        "peak_bytes": 2381409792,
+        "encode_ms_per_chunk": 53.97729420661926,
+        "decode_ms_per_chunk": 100.10248017311096,
+        "serial_ms_per_chunk": 154.10353931292775,
+        "encode_fps": 74.10523366896517,
+        "decode_fps": 39.95904989649258,
+        "serial_fps": 25.956574507204973,
+        "rounds": [
+          {
+            "encode_ms": 1725.687900543213,
+            "decode_ms": 3201.1522521972656,
+            "serial_ms": 4926.94119294174,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 1726.4334411621094,
+            "decode_ms": 3200.928871154785,
+            "serial_ms": 4927.464355016127,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 1727.344150543213,
+            "decode_ms": 3203.900421142578,
+            "serial_ms": 4931.343668955378,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 1727.2734146118164,
+            "decode_ms": 3204.5858306884766,
+            "serial_ms": 4931.957075954415,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          },
+          {
+            "encode_ms": 1727.9322547912598,
+            "decode_ms": 3203.279365539551,
+            "serial_ms": 4931.313258013688,
+            "actual_tokens_per_chunk": 17280,
+            "peak_bytes": 2381409792
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 4,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 34560,
+      "actual_tokens": 138240,
+      "changes": {
+        "encode_median_latency_change_percent": -0.546456454460964,
+        "decode_median_latency_change_percent": -0.3627145402250398,
+        "serial_median_latency_change_percent": -0.5050785494210341,
+        "encode_paired_round_median_change_percent": -0.674511614780493,
+        "decode_paired_round_median_change_percent": -0.4234368556098822,
+        "serial_paired_round_median_change_percent": -0.4820946007228266,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 4,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 34560,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.436367988586426,
+        "decode_ms_per_chunk": 112.60215187072754,
+        "serial_ms_per_chunk": 167.1938959916588,
+        "encode_fps": 73.48028804637872,
+        "decode_fps": 35.52329980862341,
+        "serial_fps": 23.924318386596827,
+        "rounds": [
+          {
+            "encode_ms": 216.47328186035156,
+            "decode_ms": 449.2320327758789,
+            "serial_ms": 665.754580986686,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 217.54693984985352,
+            "decode_ms": 451.2801513671875,
+            "serial_ms": 668.8716139178723,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 218.3230438232422,
+            "decode_ms": 450.40860748291016,
+            "serial_ms": 668.7755839666352,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 217.7454719543457,
+            "decode_ms": 451.1338577270508,
+            "serial_ms": 668.9246640307829,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 218.09411239624023,
+            "decode_ms": 450.0527648925781,
+            "serial_ms": 668.1914229411632,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 4,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 34560,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.13889694213867,
+        "decode_ms_per_chunk": 112.19372749328613,
+        "serial_ms_per_chunk": 166.3494354870636,
+        "encode_fps": 73.88403210865246,
+        "decode_fps": 35.652617034578576,
+        "serial_fps": 24.045768404853202,
+        "rounds": [
+          {
+            "encode_ms": 215.26608276367188,
+            "decode_ms": 448.77490997314453,
+            "serial_ms": 664.0867430251092,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.59939193725586,
+            "decode_ms": 448.99903869628906,
+            "serial_ms": 665.6470199814066,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.8504295349121,
+            "decode_ms": 448.5014114379883,
+            "serial_ms": 665.3977419482544,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.1168327331543,
+            "decode_ms": 447.0838088989258,
+            "serial_ms": 663.2435519713908,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 216.5555877685547,
+            "decode_ms": 449.6878356933594,
+            "serial_ms": 666.2871789885685,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 4,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 34560,
+      "actual_tokens": 1105920,
+      "changes": {
+        "encode_median_latency_change_percent": 0.22203058984391344,
+        "decode_median_latency_change_percent": 0.167785972239054,
+        "serial_median_latency_change_percent": 0.16399064388019635,
+        "encode_paired_round_median_change_percent": 0.23941103239482064,
+        "decode_paired_round_median_change_percent": 0.18446887973788684,
+        "serial_paired_round_median_change_percent": 0.18817043790180232,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 4,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 34560,
+        "actual_tokens": 1105920,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.13858079910278,
+        "decode_ms_per_chunk": 112.19583511352539,
+        "serial_ms_per_chunk": 166.3533739047125,
+        "encode_fps": 73.8844635555406,
+        "decode_fps": 35.65194729334292,
+        "serial_fps": 24.04519912106626,
+        "rounds": [
+          {
+            "encode_ms": 1729.710220336914,
+            "decode_ms": 3590.2667236328125,
+            "serial_ms": 5320.1103010214865,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1732.434585571289,
+            "decode_ms": 3588.3027420043945,
+            "serial_ms": 5320.873481105082,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1732.9152030944824,
+            "decode_ms": 3590.2611923217773,
+            "serial_ms": 5323.3079649508,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1729.9957466125488,
+            "decode_ms": 3594.7733001708984,
+            "serial_ms": 5324.898467049934,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1732.998462677002,
+            "decode_ms": 3590.4302139282227,
+            "serial_ms": 5323.55784100946,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 4,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 34560,
+        "actual_tokens": 1105920,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 54.258785009384155,
+        "decode_ms_per_chunk": 112.38408398628235,
+        "serial_ms_per_chunk": 166.62617787369527,
+        "encode_fps": 73.72078087093533,
+        "decode_fps": 35.5922285266679,
+        "serial_fps": 24.005831802923847,
+        "rounds": [
+          {
+            "encode_ms": 1733.8513374328613,
+            "decode_ms": 3596.8896484375,
+            "serial_ms": 5330.8410559548065,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1735.6295051574707,
+            "decode_ms": 3595.1587677001953,
+            "serial_ms": 5330.885792034678,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1738.1806106567383,
+            "decode_ms": 3593.7547760009766,
+            "serial_ms": 5332.037691958249,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1737.9393501281738,
+            "decode_ms": 3596.290687561035,
+            "serial_ms": 5334.328428958543,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 1736.281120300293,
+            "decode_ms": 3600.3995513916016,
+            "serial_ms": 5336.781146004796,
+            "actual_tokens_per_chunk": 34560,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 5,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 69120,
+      "actual_tokens": 276480,
+      "changes": {
+        "encode_median_latency_change_percent": -0.017663628127151387,
+        "decode_median_latency_change_percent": 0.20424862679282452,
+        "serial_median_latency_change_percent": 0.10552994112593694,
+        "encode_paired_round_median_change_percent": 0.2156961949203895,
+        "decode_paired_round_median_change_percent": 0.20424862679282452,
+        "serial_paired_round_median_change_percent": 0.07855219599599561,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 5,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 69120,
+        "actual_tokens": 276480,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 127.64517021179199,
+        "decode_ms_per_chunk": 127.87586212158203,
+        "serial_ms_per_chunk": 255.5295952479355,
+        "encode_fps": 31.336869176977885,
+        "decode_fps": 31.280336520405026,
+        "serial_fps": 15.653764082077757,
+        "rounds": [
+          {
+            "encode_ms": 506.5515594482422,
+            "decode_ms": 514.4791946411133,
+            "serial_ms": 1021.080011036247,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 510.58068084716797,
+            "decode_ms": 510.9004440307617,
+            "serial_ms": 1021.5322999283671,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 510.1336364746094,
+            "decode_ms": 511.9328308105469,
+            "serial_ms": 1022.118380991742,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 511.8745574951172,
+            "decode_ms": 511.5034484863281,
+            "serial_ms": 1023.4294409165159,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 511.35638427734375,
+            "decode_ms": 510.9844207763672,
+            "serial_ms": 1022.3939090501517,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 5,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 69120,
+        "actual_tokens": 276480,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 127.62262344360352,
+        "decode_ms_per_chunk": 128.13704681396484,
+        "serial_ms_per_chunk": 255.79925547936,
+        "encode_fps": 31.342405382910826,
+        "decode_fps": 31.21657709036623,
+        "serial_fps": 15.637262088601947,
+        "rounds": [
+          {
+            "encode_ms": 509.7758026123047,
+            "decode_ms": 511.0719451904297,
+            "serial_ms": 1020.893768989481,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 511.6819839477539,
+            "decode_ms": 512.790771484375,
+            "serial_ms": 1024.5239859214053,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 512.1520004272461,
+            "decode_ms": 511.31117248535156,
+            "serial_ms": 1023.5075609525666,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 510.49049377441406,
+            "decode_ms": 512.5481872558594,
+            "serial_ms": 1023.0812430381775,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 510.1489944458008,
+            "decode_ms": 513.0021438598633,
+            "serial_ms": 1023.19702191744,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 5,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 69120,
+      "actual_tokens": 2211840,
+      "changes": {
+        "encode_median_latency_change_percent": 0.23023844749896494,
+        "decode_median_latency_change_percent": 0.11045806334537556,
+        "serial_median_latency_change_percent": 0.162955943274401,
+        "encode_paired_round_median_change_percent": 0.21956279167880677,
+        "decode_paired_round_median_change_percent": 0.11045806334537556,
+        "serial_paired_round_median_change_percent": 0.15270699946678956,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 5,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 69120,
+        "actual_tokens": 2211840,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 127.64157724380493,
+        "decode_ms_per_chunk": 128.33753633499146,
+        "serial_ms_per_chunk": 256.0125447198516,
+        "encode_fps": 31.33775127488202,
+        "decode_fps": 31.167810402398953,
+        "serial_fps": 15.624234368581838,
+        "rounds": [
+          {
+            "encode_ms": 4084.2289123535156,
+            "decode_ms": 4106.801162719727,
+            "serial_ms": 8191.213886020705,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4083.981231689453,
+            "decode_ms": 4105.132392883301,
+            "serial_ms": 8189.291322021745,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4085.8292083740234,
+            "decode_ms": 4106.397071838379,
+            "serial_ms": 8192.40143103525,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4084.530471801758,
+            "decode_ms": 4108.977935791016,
+            "serial_ms": 8193.68671590928,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4092.5446395874023,
+            "decode_ms": 4109.485382080078,
+            "serial_ms": 8202.205377980135,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 5,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 69120,
+        "actual_tokens": 2211840,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 127.93545722961426,
+        "decode_ms_per_chunk": 128.47929549217224,
+        "serial_ms_per_chunk": 256.4297323770006,
+        "encode_fps": 31.265765461883912,
+        "decode_fps": 31.133421028477734,
+        "serial_fps": 15.598815172178385,
+        "rounds": [
+          {
+            "encode_ms": 4092.252151489258,
+            "decode_ms": 4111.337455749512,
+            "serial_ms": 8203.722442965955,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4093.9346313476562,
+            "decode_ms": 4111.688400268555,
+            "serial_ms": 8205.75143606402,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4096.50545501709,
+            "decode_ms": 4112.505218505859,
+            "serial_ms": 8209.143583080731,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4093.498580932617,
+            "decode_ms": 4110.028877258301,
+            "serial_ms": 8203.65643396508,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4098.195350646973,
+            "decode_ms": 4110.110679626465,
+            "serial_ms": 8208.435090025887,
+            "actual_tokens_per_chunk": 69120,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 6,
+      "budget": null,
+      "frames": 16,
+      "actual_tokens_per_chunk": 103680,
+      "actual_tokens": 414720,
+      "changes": {
+        "encode_median_latency_change_percent": 0.09972066974672789,
+        "decode_median_latency_change_percent": 0.1348765173292632,
+        "serial_median_latency_change_percent": 0.15647992954843648,
+        "encode_paired_round_median_change_percent": 0.2722936856028202,
+        "decode_paired_round_median_change_percent": 0.047279917412512695,
+        "serial_paired_round_median_change_percent": 0.25038605074705345,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 6,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 103680,
+        "actual_tokens": 414720,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 128.99190521240234,
+        "decode_ms_per_chunk": 128.42551803588867,
+        "serial_ms_per_chunk": 257.42996876942925,
+        "encode_fps": 31.009697805559718,
+        "decode_fps": 31.14645797171085,
+        "serial_fps": 15.538206445507733,
+        "rounds": [
+          {
+            "encode_ms": 514.3885498046875,
+            "decode_ms": 512.9833374023438,
+            "serial_ms": 1027.4232750525698,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 516.3583984375,
+            "decode_ms": 513.7263717651367,
+            "serial_ms": 1030.1365130580962,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 517.65478515625,
+            "decode_ms": 514.8214263916016,
+            "serial_ms": 1032.5237370561808,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 514.058837890625,
+            "decode_ms": 513.2392120361328,
+            "serial_ms": 1027.3466620128602,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 515.9676208496094,
+            "decode_ms": 513.7020721435547,
+            "serial_ms": 1029.719875077717,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 6,
+        "budget": null,
+        "frames": 16,
+        "actual_tokens_per_chunk": 103680,
+        "actual_tokens": 414720,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 129.12053680419922,
+        "decode_ms_per_chunk": 128.59873390197754,
+        "serial_ms_per_chunk": 257.8327950031962,
+        "encode_fps": 30.978805533202472,
+        "decode_fps": 31.104505298232098,
+        "serial_fps": 15.513930258369243,
+        "rounds": [
+          {
+            "encode_ms": 516.2324066162109,
+            "decode_ms": 515.0543975830078,
+            "serial_ms": 1031.331180012785,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 516.4821472167969,
+            "decode_ms": 513.9692611694336,
+            "serial_ms": 1030.495370971039,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 519.0407409667969,
+            "decode_ms": 514.3949356079102,
+            "serial_ms": 1033.4819990675896,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 515.4585876464844,
+            "decode_ms": 514.7770919799805,
+            "serial_ms": 1030.2822680678219,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 518.4290771484375,
+            "decode_ms": 513.824577331543,
+            "serial_ms": 1032.2981500066817,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "uniform",
+      "tier": 6,
+      "budget": null,
+      "frames": 128,
+      "actual_tokens_per_chunk": 103680,
+      "actual_tokens": 3317760,
+      "changes": {
+        "encode_median_latency_change_percent": 0.007185146117349994,
+        "decode_median_latency_change_percent": 0.12589644269827005,
+        "serial_median_latency_change_percent": 0.06813062050259333,
+        "encode_paired_round_median_change_percent": 0.0697807783383908,
+        "decode_paired_round_median_change_percent": 0.09815289432912877,
+        "serial_paired_round_median_change_percent": 0.09130316338654687,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "uniform",
+        "tier": 6,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 103680,
+        "actual_tokens": 3317760,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 129.3307385444641,
+        "decode_ms_per_chunk": 128.91613268852234,
+        "serial_ms_per_chunk": 258.24130640830845,
+        "encode_fps": 30.928455562981213,
+        "decode_fps": 31.0279242526186,
+        "serial_fps": 15.489388803182214,
+        "rounds": [
+          {
+            "encode_ms": 4134.0036544799805,
+            "decode_ms": 4126.459632873535,
+            "serial_ms": 8260.638891952112,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4134.109115600586,
+            "decode_ms": 4125.316246032715,
+            "serial_ms": 8259.598814998753,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4140.294372558594,
+            "decode_ms": 4124.683876037598,
+            "serial_ms": 8265.150165068917,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4138.583633422852,
+            "decode_ms": 4124.958389282227,
+            "serial_ms": 8263.72180506587,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4139.094787597656,
+            "decode_ms": 4125.846855163574,
+            "serial_ms": 8265.113326953724,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "uniform",
+        "tier": 6,
+        "budget": null,
+        "frames": 128,
+        "actual_tokens_per_chunk": 103680,
+        "actual_tokens": 3317760,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 129.34003114700317,
+        "decode_ms_per_chunk": 129.07843351364136,
+        "serial_ms_per_chunk": 258.41724781275843,
+        "encode_fps": 30.926233467917953,
+        "decode_fps": 30.98891031689867,
+        "serial_fps": 15.478842971419164,
+        "rounds": [
+          {
+            "encode_ms": 4138.707000732422,
+            "decode_ms": 4130.509872436523,
+            "serial_ms": 8269.35193000827,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4138.880996704102,
+            "decode_ms": 4128.1301345825195,
+            "serial_ms": 8267.140089999884,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4143.183502197266,
+            "decode_ms": 4130.7720947265625,
+            "serial_ms": 8274.085388053209,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4138.538543701172,
+            "decode_ms": 4127.662506103516,
+            "serial_ms": 8266.332159982994,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4139.202484130859,
+            "decode_ms": 4130.550636291504,
+            "serial_ms": 8269.877738086507,
+            "actual_tokens_per_chunk": 103680,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 4320,
+      "frames": 16,
+      "actual_tokens_per_chunk": 4320,
+      "actual_tokens": 17280,
+      "changes": {
+        "encode_median_latency_change_percent": 0.25236589542949606,
+        "decode_median_latency_change_percent": 0.5566975616714265,
+        "serial_median_latency_change_percent": 0.2985521792172374,
+        "encode_paired_round_median_change_percent": 0.08540162437962184,
+        "decode_paired_round_median_change_percent": 0.379006075424293,
+        "serial_paired_round_median_change_percent": 0.22713950622181844,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 4320,
+        "frames": 16,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 17280,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.02106094360352,
+        "decode_ms_per_chunk": 89.34872817993164,
+        "serial_ms_per_chunk": 219.35781472711824,
+        "encode_fps": 30.764246737957286,
+        "decode_fps": 44.76840444717632,
+        "serial_fps": 18.235046720245695,
+        "rounds": [
+          {
+            "encode_ms": 520.0842437744141,
+            "decode_ms": 356.84864044189453,
+            "serial_ms": 876.9784800242633,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 519.1641693115234,
+            "decode_ms": 357.9563446044922,
+            "serial_ms": 877.1670630667359,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 519.9856414794922,
+            "decode_ms": 357.39491271972656,
+            "serial_ms": 877.431258908473,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 520.1492614746094,
+            "decode_ms": 357.3470764160156,
+            "serial_ms": 877.542634960264,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 522.4141235351562,
+            "decode_ms": 358.67298889160156,
+            "serial_ms": 881.1339180683717,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 4320,
+        "frames": 16,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 17280,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.34918975830078,
+        "decode_ms_per_chunk": 89.84613037109375,
+        "serial_ms_per_chunk": 220.01271226326935,
+        "encode_fps": 30.686803710993345,
+        "decode_fps": 44.52055957756554,
+        "serial_fps": 18.180767642251332,
+        "rounds": [
+          {
+            "encode_ms": 521.8044128417969,
+            "decode_ms": 358.2011184692383,
+            "serial_ms": 880.0508490530774,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 519.6075439453125,
+            "decode_ms": 359.5064697265625,
+            "serial_ms": 879.159456002526,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 521.7059936523438,
+            "decode_ms": 359.384521484375,
+            "serial_ms": 881.1351619660854,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 520.3155517578125,
+            "decode_ms": 358.67049407958984,
+            "serial_ms": 879.0288470918313,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 521.3967590332031,
+            "decode_ms": 359.74617767333984,
+            "serial_ms": 881.1864970484748,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 4320,
+      "frames": 128,
+      "actual_tokens_per_chunk": 4320,
+      "actual_tokens": 138240,
+      "changes": {
+        "encode_median_latency_change_percent": -0.06954122737343749,
+        "decode_median_latency_change_percent": 0.11697269122024068,
+        "serial_median_latency_change_percent": 0.013733554610362297,
+        "encode_paired_round_median_change_percent": -0.005800244802955934,
+        "decode_paired_round_median_change_percent": 0.08008026609871433,
+        "serial_paired_round_median_change_percent": -0.00012248828615835095,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 4320,
+        "frames": 128,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.18508052825928,
+        "decode_ms_per_chunk": 89.80145001411438,
+        "serial_ms_per_chunk": 219.96877812489402,
+        "encode_fps": 30.7254870048778,
+        "decode_fps": 44.542710606246416,
+        "serial_fps": 18.184398868319747,
+        "rounds": [
+          {
+            "encode_ms": 4164.822906494141,
+            "decode_ms": 3135.7108840942383,
+            "serial_ms": 7300.693358061835,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4163.10595703125,
+            "decode_ms": 2874.6849517822266,
+            "serial_ms": 7037.936502951197,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4168.805618286133,
+            "decode_ms": 2873.64640045166,
+            "serial_ms": 7042.5978020066395,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4165.922576904297,
+            "decode_ms": 2872.9316635131836,
+            "serial_ms": 7039.0008999966085,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4167.870132446289,
+            "decode_ms": 2869.885009765625,
+            "serial_ms": 7037.902388023213,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 4320,
+        "frames": 128,
+        "actual_tokens_per_chunk": 4320,
+        "actual_tokens": 138240,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.09454822540283,
+        "decode_ms_per_chunk": 89.90649318695068,
+        "serial_ms_per_chunk": 219.99898765716353,
+        "encode_fps": 30.746868754788775,
+        "decode_fps": 44.49066867375684,
+        "serial_fps": 18.181901846900402,
+        "rounds": [
+          {
+            "encode_ms": 4166.09716796875,
+            "decode_ms": 3133.332229614258,
+            "serial_ms": 7299.551356001757,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4162.864486694336,
+            "decode_ms": 2876.9870071411133,
+            "serial_ms": 7039.967605029233,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4163.025543212891,
+            "decode_ms": 2878.6745071411133,
+            "serial_ms": 7041.820610058494,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4166.452041625977,
+            "decode_ms": 2872.421371459961,
+            "serial_ms": 7038.992278045043,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4161.663818359375,
+            "decode_ms": 2877.007781982422,
+            "serial_ms": 7038.788969977759,
+            "actual_tokens_per_chunk": 4320,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 51840,
+      "frames": 16,
+      "actual_tokens_per_chunk": 51840,
+      "actual_tokens": 207360,
+      "changes": {
+        "encode_median_latency_change_percent": -0.3836529701408131,
+        "decode_median_latency_change_percent": -0.11492999781144153,
+        "serial_median_latency_change_percent": -0.15791997739915686,
+        "encode_paired_round_median_change_percent": -0.3836529701408131,
+        "decode_paired_round_median_change_percent": -0.1609929941031929,
+        "serial_paired_round_median_change_percent": -0.25360076691453015,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 51840,
+        "frames": 16,
+        "actual_tokens_per_chunk": 51840,
+        "actual_tokens": 207360,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 131.45067596435547,
+        "decode_ms_per_chunk": 128.32989692687988,
+        "serial_ms_per_chunk": 259.7909235046245,
+        "encode_fps": 30.42966474424712,
+        "decode_fps": 31.169665804992658,
+        "serial_fps": 15.396996731214886,
+        "rounds": [
+          {
+            "encode_ms": 523.5742797851562,
+            "decode_ms": 513.5564193725586,
+            "serial_ms": 1037.1778679545969,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 525.8027038574219,
+            "decode_ms": 514.3086166381836,
+            "serial_ms": 1040.160501957871,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 527.6525726318359,
+            "decode_ms": 511.97701263427734,
+            "serial_ms": 1039.6779320435598,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 526.0734405517578,
+            "decode_ms": 513.0385665893555,
+            "serial_ms": 1039.163694018498,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 524.2821044921875,
+            "decode_ms": 513.3195877075195,
+            "serial_ms": 1037.6489820191637,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 51840,
+        "frames": 16,
+        "actual_tokens_per_chunk": 51840,
+        "actual_tokens": 207360,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.94636154174805,
+        "decode_ms_per_chunk": 128.1824073791504,
+        "serial_ms_per_chunk": 259.38066173694097,
+        "encode_fps": 30.546858674837853,
+        "decode_fps": 31.205530320306835,
+        "serial_fps": 15.421350123845105,
+        "rounds": [
+          {
+            "encode_ms": 525.6091156005859,
+            "decode_ms": 512.7296295166016,
+            "serial_ms": 1038.3840230060741,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.7854461669922,
+            "decode_ms": 513.689208984375,
+            "serial_ms": 1037.5226469477639,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 526.486328125,
+            "decode_ms": 513.5459289550781,
+            "serial_ms": 1040.080143022351,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 522.218994140625,
+            "decode_ms": 510.93383026123047,
+            "serial_ms": 1033.1980170449242,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 521.4132080078125,
+            "decode_ms": 512.2690200805664,
+            "serial_ms": 1033.728871960193,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 51840,
+      "frames": 128,
+      "actual_tokens_per_chunk": 51840,
+      "actual_tokens": 1658880,
+      "changes": {
+        "encode_median_latency_change_percent": 0.002682243210938573,
+        "decode_median_latency_change_percent": -0.03011821207922205,
+        "serial_median_latency_change_percent": -0.021354004580098618,
+        "encode_paired_round_median_change_percent": 0.06590295497221899,
+        "decode_paired_round_median_change_percent": -0.045010669738698716,
+        "serial_paired_round_median_change_percent": -0.0021370310988366725,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 51840,
+        "frames": 128,
+        "actual_tokens_per_chunk": 51840,
+        "actual_tokens": 1658880,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 131.23388242721558,
+        "decode_ms_per_chunk": 128.7180531024933,
+        "serial_ms_per_chunk": 259.97613834624644,
+        "encode_fps": 30.479933428918134,
+        "decode_fps": 31.075672010164357,
+        "serial_fps": 15.386027446382956,
+        "rounds": [
+          {
+            "encode_ms": 4188.778228759766,
+            "decode_ms": 4117.145957946777,
+            "serial_ms": 8306.094654952176,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4197.15966796875,
+            "decode_ms": 4118.977699279785,
+            "serial_ms": 8316.308369045146,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4201.936492919922,
+            "decode_ms": 4120.053573608398,
+            "serial_ms": 8322.152576991357,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4199.484237670898,
+            "decode_ms": 4119.59139251709,
+            "serial_ms": 8319.236427079886,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4201.33674621582,
+            "decode_ms": 4118.818832397461,
+            "serial_ms": 8320.320250932127,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 51840,
+        "frames": 128,
+        "actual_tokens_per_chunk": 51840,
+        "actual_tokens": 1658880,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 131.23740243911743,
+        "decode_ms_per_chunk": 128.67928552627563,
+        "serial_ms_per_chunk": 259.9206230297568,
+        "encode_fps": 30.47911590490102,
+        "decode_fps": 31.0850342667097,
+        "serial_fps": 15.38931368113127,
+        "rounds": [
+          {
+            "encode_ms": 4196.5198974609375,
+            "decode_ms": 4119.4793701171875,
+            "serial_ms": 8316.131392028183,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4199.925720214844,
+            "decode_ms": 4117.780921936035,
+            "serial_ms": 8317.830979940481,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4204.770843505859,
+            "decode_ms": 4117.0778732299805,
+            "serial_ms": 8321.974730002694,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4199.596878051758,
+            "decode_ms": 4117.73713684082,
+            "serial_ms": 8317.459936952218,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4186.093276977539,
+            "decode_ms": 4114.0412521362305,
+            "serial_ms": 8300.256496993825,
+            "actual_tokens_per_chunk": 51840,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 86400,
+      "frames": 16,
+      "actual_tokens_per_chunk": 86400,
+      "actual_tokens": 345600,
+      "changes": {
+        "encode_median_latency_change_percent": 0.051997403686088184,
+        "decode_median_latency_change_percent": -0.042559806293196445,
+        "serial_median_latency_change_percent": 0.0650386855948204,
+        "encode_paired_round_median_change_percent": 0.07594172506208974,
+        "decode_paired_round_median_change_percent": 0.05540841207394287,
+        "serial_paired_round_median_change_percent": 0.0650386855948204,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 86400,
+        "frames": 16,
+        "actual_tokens_per_chunk": 86400,
+        "actual_tokens": 345600,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.8653221130371,
+        "decode_ms_per_chunk": 129.10514450073242,
+        "serial_ms_per_chunk": 259.9514579924289,
+        "encode_fps": 30.56577506869951,
+        "decode_fps": 30.982498919532272,
+        "serial_fps": 15.387488229115837,
+        "rounds": [
+          {
+            "encode_ms": 522.9666137695312,
+            "decode_ms": 516.6956481933594,
+            "serial_ms": 1039.710030076094,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 524.3256530761719,
+            "decode_ms": 516.9873199462891,
+            "serial_ms": 1041.3646040251479,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.4612884521484,
+            "decode_ms": 514.6808166503906,
+            "serial_ms": 1038.1890720454976,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.3360443115234,
+            "decode_ms": 516.4205780029297,
+            "serial_ms": 1039.8058319697157,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 524.3606719970703,
+            "decode_ms": 515.581657409668,
+            "serial_ms": 1039.992470992729,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 86400,
+        "frames": 16,
+        "actual_tokens_per_chunk": 86400,
+        "actual_tokens": 345600,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.93336868286133,
+        "decode_ms_per_chunk": 129.05019760131836,
+        "serial_ms_per_chunk": 260.12052700389177,
+        "encode_fps": 30.54988991911261,
+        "decode_fps": 30.995690625421688,
+        "serial_fps": 15.37748691374962,
+        "rounds": [
+          {
+            "encode_ms": 524.8287353515625,
+            "decode_ms": 515.8151092529297,
+            "serial_ms": 1040.6901120441034,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 527.072998046875,
+            "decode_ms": 514.8634872436523,
+            "serial_ms": 1041.9782809913158,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.0336303710938,
+            "decode_ms": 516.3986511230469,
+            "serial_ms": 1039.4734770525247,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.7334747314453,
+            "decode_ms": 516.7067184448242,
+            "serial_ms": 1040.482108015567,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 523.3784027099609,
+            "decode_ms": 516.2007904052734,
+            "serial_ms": 1039.624328026548,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    },
+    {
+      "mode": "adaptive",
+      "tier": null,
+      "budget": 86400,
+      "frames": 128,
+      "actual_tokens_per_chunk": 86400,
+      "actual_tokens": 2764800,
+      "changes": {
+        "encode_median_latency_change_percent": -0.003699540098023313,
+        "decode_median_latency_change_percent": -0.00546673986339119,
+        "serial_median_latency_change_percent": -0.001621444342025935,
+        "encode_paired_round_median_change_percent": -0.01938037635460521,
+        "decode_paired_round_median_change_percent": -0.011991825495172304,
+        "serial_paired_round_median_change_percent": -0.010596512880134412,
+        "median_peak_change_percent": 0.0,
+        "max_peak_change_percent": 0.0
+      },
+      "before": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 86400,
+        "frames": 128,
+        "actual_tokens_per_chunk": 86400,
+        "actual_tokens": 2764800,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.70829057693481,
+        "decode_ms_per_chunk": 129.2851047515869,
+        "serial_ms_per_chunk": 260.00336771903676,
+        "encode_fps": 30.602496462499467,
+        "decode_fps": 30.939372386987234,
+        "serial_fps": 15.384416113880707,
+        "rounds": [
+          {
+            "encode_ms": 4181.636611938477,
+            "decode_ms": 4137.123352050781,
+            "serial_ms": 8318.921500002034,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4185.057022094727,
+            "decode_ms": 4135.882705688477,
+            "serial_ms": 8321.097131003626,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4182.665298461914,
+            "decode_ms": 4137.272933959961,
+            "serial_ms": 8320.107767009176,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4181.992263793945,
+            "decode_ms": 4138.777725219727,
+            "serial_ms": 8320.945593062788,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4184.075958251953,
+            "decode_ms": 4134.655502319336,
+            "serial_ms": 8318.887173896655,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          }
+        ]
+      },
+      "after": {
+        "mode": "adaptive",
+        "tier": null,
+        "budget": 86400,
+        "frames": 128,
+        "actual_tokens_per_chunk": 86400,
+        "actual_tokens": 2764800,
+        "median_peak_bytes": 2381147648,
+        "peak_bytes": 2381147648,
+        "encode_ms_per_chunk": 130.70345497131348,
+        "decode_ms_per_chunk": 129.27803707122803,
+        "serial_ms_per_chunk": 259.9991519091418,
+        "encode_fps": 30.603628656013047,
+        "decode_fps": 30.941063854459124,
+        "serial_fps": 15.384665567670094,
+        "rounds": [
+          {
+            "encode_ms": 4185.352920532227,
+            "decode_ms": 4134.871192932129,
+            "serial_ms": 8320.34913089592,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4182.510559082031,
+            "decode_ms": 4137.410804748535,
+            "serial_ms": 8320.046106004156,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4183.966110229492,
+            "decode_ms": 4135.882835388184,
+            "serial_ms": 8319.972861092538,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4181.181777954102,
+            "decode_ms": 4138.281410217285,
+            "serial_ms": 8319.58734698128,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          },
+          {
+            "encode_ms": 4180.983581542969,
+            "decode_ms": 4136.897186279297,
+            "serial_ms": 8318.00566194579,
+            "actual_tokens_per_chunk": 86400,
+            "peak_bytes": 2381147648
+          }
+        ]
+      }
+    }
+  ]
+}

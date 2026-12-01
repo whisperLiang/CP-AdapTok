@@ -34,7 +34,7 @@ python -m scripts.evaluate --checkpoint "$SF_PT" --output .build/sf-adaptok/vali
 python -m scripts.benchmark --checkpoint "$SF_PT" --output .build/sf-adaptok/runtime.json
 ```
 
-正式 Validation 由 174 帧原生视频组成。v5.2 权重和 Foundation 权重的 SHA-256、七档离散等价性、H100 配对测速及 Base-Anchor 的实测差异见重构报告。Test 像素读取为 0。 [重构验收](results/sf_adaptok/refactoring_report.md)
+真实 v5.2 权重在 174 帧 Validation 上的满档结果为 28.1832 dB Global PSNR、0.935777 MS-SSIM 和 0.142667 LPIPS-Alex，重构前后精确一致。Test 像素读取为 0。七档离散等价性、H100 配对测速和 Base-Anchor 的实测差异见重构报告。 [重构验收](results/sf_adaptok/refactoring_report.md)
 
 SF-AdapTok 的前缀契约建立在整数 Token 上。13-bit Payload 由字典大小推得。实际码流字节与静态率失真由官方 DCVC-UF LD 和 HT-S 单独报告。Original AdapTok 提供等 Token 质量与独立编解码性能对照。动态网络收益需要独立的传输实验。
 

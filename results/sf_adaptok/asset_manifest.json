@@ -1,0 +1,113 @@
+{
+  "baseline_commit": "22b847b47605132f38e35f02b99d39c8eb25bc58",
+  "files": [
+    {
+      "path": ".build/sf-adaptok/v52-trained/sf-adaptok-after-s1.pt",
+      "sha256": "8b84b9031dc93be23bada3c223820bf5004ad9dceb87fb345f37a15456b5830e",
+      "bytes": 809583647
+    },
+    {
+      "path": ".build/sf-adaptok/v52-trained/sf-adaptok.pt",
+      "sha256": "2cebc2f5afbb6a54eb995589a87cc08824ffe760ccf2b7612acb3ce08e0978ce",
+      "bytes": 809576141
+    },
+    {
+      "path": ".build/sf-adaptok/v52-trained/training.json",
+      "sha256": "c4d495db88e74fe9afcfbd683257b45ab0e027310ceb0c2f80be31f5b7e95c00",
+      "bytes": 6054
+    },
+    {
+      "path": ".build/sf-adaptok/eval-v52/metrics.json",
+      "sha256": "fbe8b178884779b8be52b3d376b11c5d5c8e0f0e94aec4f9f7e39398750a649d",
+      "bytes": 22436
+    },
+    {
+      "path": ".build/sf-adaptok/bench-v52-eager.md",
+      "sha256": "2c31abb29043b1c3820038575139e2bc33ea8d8a0f3106a03aee48d58962d037",
+      "bytes": 1627
+    },
+    {
+      "path": ".build/sf-adaptok/bpp-compare/official-bpp.json",
+      "sha256": "66e9a0c6576893200e963146e9b364017168e0167525056c30afe8bf26e32eff",
+      "bytes": 10043
+    },
+    {
+      "path": ".build/sf-adaptok/bpp-compare/sf-bpp.json",
+      "sha256": "405c68b3d032c0291a975435fbd97c4e0891a5b2687bb08b99c302539e0f362f",
+      "bytes": 15720
+    },
+    {
+      "path": "checkpoints/original_adaptok_official/c514b22615a140c06f4c9792e93cbef9e5c79f32/model.safetensors",
+      "sha256": "be5432949a87dee253c86f7ccb87bb5370b435ed180f8cda546b09d6a63c8cdd",
+      "bytes": 792871656
+    },
+    {
+      "path": "checkpoints/original_adaptok_official/c514b22615a140c06f4c9792e93cbef9e5c79f32/config.json",
+      "sha256": "7ebf3ed0bb451b39424a2c89154da95f542ce12559175061ef94702e7e01bc4c",
+      "bytes": 2253
+    },
+    {
+      "path": "configs/sequence_manifest.json",
+      "sha256": "ac9d702272da63ad5577c567b3bb3c7680ec58460a655720e1b6db863aee8d44",
+      "bytes": 463953
+    },
+    {
+      "path": "configs/validation_cohort.json",
+      "sha256": "d5bd3d50081a25b4ca9c66907d190be33a5fa00ddc760913bcdc30b1d3c5a5b8",
+      "bytes": 29110
+    },
+    {
+      "path": "data/manifests/cpat_test.json",
+      "sha256": "09738a77219eb1d78269a0788c109b268de29b54dec3aab68a365599e08bed5e",
+      "bytes": 102403
+    },
+    {
+      "path": "data/manifests/cpat_train.json",
+      "sha256": "88e18e6a6a38f61e335f48882aab855460e76f72205d5724cb761e7d3604dcc1",
+      "bytes": 1534541
+    },
+    {
+      "path": "data/manifests/cpat_validation.json",
+      "sha256": "6e1753a5026d60f8e4b279bd15043b73e2e3a1bda01263159f7b93ddedcb5d37",
+      "bytes": 202600
+    },
+    {
+      "path": "checkpoints/cvpr2026_image.pth.tar",
+      "sha256": "b3b900de23f30e4fc437010ddffe6a5413a56d6cfd97fb6235adbcd2b6973302",
+      "bytes": 168845375
+    },
+    {
+      "path": "checkpoints/cvpr2026_video_hts.pth.tar",
+      "sha256": "565607d84943ee79072a5760d34a200d5724b4bb72c6bc24bfab41e8ae4f5f47",
+      "bytes": 324891626
+    },
+    {
+      "path": "checkpoints/cvpr2026_video_ld.pth.tar",
+      "sha256": "263172f25e04f3db6fd95487e1895df6f0fc2a5084e6e21d9016934fcdabc799",
+      "bytes": 38724071
+    }
+  ],
+  "frozen_model_yaml_sha256": "721e7817647d1e429a4be6170f741dcf6726728229da88dd5a1e6beee305bc23",
+  "pinned_submodules": {
+    "third_party/AdapTok": "a72076cf6474f930a181aa78971de70d65289b49",
+    "third_party/DCVC": "cbdae87a5445114cdc7f48816da63ea80bdeac40"
+  },
+  "checkpoint_format": "raw PyTorch state_dict, weights_only=True, strict=True; no migration",
+  "tracked_training_sha256": "c4d495db88e74fe9afcfbd683257b45ab0e027310ceb0c2f80be31f5b7e95c00",
+  "training_understood": {
+    "stage1_steps": 1800,
+    "stage2_steps": 700,
+    "scorer_steps": 120,
+    "parameters_source": "original training.json"
+  },
+  "missing_original_assets": [
+    "complete shell argv for the historical run",
+    "original raw timing JSON for the 5-round Markdown"
+  ],
+  "new_runtime_evidence": "runtime.json",
+  "original_validation_pixel_read_counts": {
+    "train": 0,
+    "validation": 174,
+    "test": 0
+  }
+}

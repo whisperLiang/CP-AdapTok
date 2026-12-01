@@ -1,0 +1,118 @@
+{
+  "verdict": "FAIL",
+  "date": "2026-12-01",
+  "branch": "SF-AdapTok",
+  "baseline_sha": "22b847b47605132f38e35f02b99d39c8eb25bc58",
+  "implementation_sha": "a63998ba3ba6e524e7f5db4351605343438d405e",
+  "pushed": false,
+  "gates": {
+    "A": "PASS",
+    "B": "PASS",
+    "C": "PASS",
+    "D": "PASS",
+    "E": "FAIL",
+    "F": "PASS",
+    "G": "PASS",
+    "H": "PASS",
+    "I": "PASS",
+    "J": "PASS"
+  },
+  "blocked_gates": [],
+  "failure": {
+    "gate": "E",
+    "reason": "Full and varying-budget receivers produce different Base-Anchor values in both versions.",
+    "maximum_abs_delta": 0.00244140625,
+    "same_budget_direct_vs_posthoc_max_rgb_delta": 0.0,
+    "same_budget_direct_vs_posthoc_max_anchor_delta": 0.0,
+    "evidence": "prefix_validation.json"
+  },
+  "counts": {
+    "tracked_files": {
+      "before": 323,
+      "after": 100
+    },
+    "production_python_files": {
+      "before": 95,
+      "after": 42
+    },
+    "production_source_lines": {
+      "before": 16043,
+      "after": 5634
+    },
+    "test_source_lines": {
+      "before": 2964,
+      "after": 1248
+    }
+  },
+  "checkpoint_sha256": "2cebc2f5afbb6a54eb995589a87cc08824ffe760ccf2b7612acb3ce08e0978ce",
+  "model": {
+    "parameters": 201729505,
+    "trainable_parameters": 49264097,
+    "shared_parameters": []
+  },
+  "uniform_native_tiers": [
+    2160,
+    4320,
+    8640,
+    17280,
+    34560,
+    69120,
+    103680
+  ],
+  "adaptive_budgets": [
+    4320,
+    8640,
+    17280,
+    34560,
+    51840,
+    69120,
+    86400,
+    103680
+  ],
+  "matched_tensors": {
+    "integer_tensors_equal": 290,
+    "tensor_digests_equal": 184,
+    "compared_checkpoint_sha256": "2cebc2f5afbb6a54eb995589a87cc08824ffe760ccf2b7612acb3ce08e0978ce"
+  },
+  "validation": {
+    "frames": 174,
+    "test_pixel_reads": 0,
+    "equal_pngs": 42
+  },
+  "performance": {
+    "paired_cases": 20,
+    "rounds": 5,
+    "max_changes_percent": {
+      "encode_median_latency_change_percent": 0.4622642091388185,
+      "decode_median_latency_change_percent": 0.5566975616714265,
+      "serial_median_latency_change_percent": 0.2985521792172374,
+      "encode_paired_round_median_change_percent": 0.3608647670814813,
+      "decode_paired_round_median_change_percent": 0.379006075424293,
+      "serial_paired_round_median_change_percent": 0.3286872022782328,
+      "median_peak_change_percent": 0.011009145116225305,
+      "max_peak_change_percent": 0.011009145116225305
+    }
+  },
+  "software": {
+    "pytest_full_with_official_weights": 68,
+    "pytest_native": {
+      "passed": 67,
+      "optional_integration_skip": 1
+    },
+    "pytest_no_upstream_cpu": 66,
+    "mypy_modules": 42,
+    "ruff": "PASS",
+    "wheel_cpu_smoke": "PASS",
+    "ar_mutations_detected": 5,
+    "native_build_matches_stock": "PASS"
+  },
+  "evidence": [
+    "asset_manifest.json",
+    "training.json",
+    "prefix_validation.json",
+    "rate_distortion.json",
+    "runtime.json",
+    "baseline_verification.json",
+    "refactoring_report.md"
+  ]
+}
