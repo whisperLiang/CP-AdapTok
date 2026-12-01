@@ -1,4 +1,4 @@
-"""Prefix, early-exit, zero-drift, step-0 foundation equivalence, AR <SEP>, and training tests for SF-AdapTok v5."""
+"""SF-AdapTok streaming, token, quantization, and training contracts."""
 
 import random
 from pathlib import Path
@@ -6,17 +6,11 @@ from pathlib import Path
 import pytest
 import torch
 
-from fast_hd import (
-    LeCamEMA,
-    PatchVideoDiscriminator,
-    SFAdapTok,
-    SFAdapTokConfig,
-    SFProgressiveLoss,
-    WinStateCache,
-    calibrate_sf_scorer_step,
-    sf_train_step,
-)
-from fast_hd.win_bottleneck import partition_windows_2d
+from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState
+from sf_adaptok.adversarial import LeCamEMA, PatchVideoDiscriminator
+from sf_adaptok.allocation import partition_windows_2d
+from sf_adaptok.losses import SFProgressiveLoss, calibrate_sf_scorer_step, sf_train_step
+from sf_adaptok.quantization import GainShapePolarBSQ
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -140,7 +134,7 @@ def test_sf_post_hoc_truncation_zero_drift_across_chunks():
     chunks = x.split(4, dim=2)
 
     # Sender encodes full max-tier stream across 3 chunks
-    enc_cache = WinStateCache()
+    enc_cache = StreamState()
     full_packets = []
     for ch in chunks:
         enc = model.encode_block(ch, tier=model.config.max_tier, cache=enc_cache)
@@ -149,9 +143,9 @@ def test_sf_post_hoc_truncation_zero_drift_across_chunks():
 
     # Receiver truncates chunk 0 -> tier 0, chunk 1 -> tier 3, chunk 2 -> tier 1 post-hoc!
     trunc_tiers = (0, 3, 1)
-    rx_cache = WinStateCache()
-    direct_enc_cache = WinStateCache()
-    direct_dec_cache = WinStateCache()
+    rx_cache = StreamState()
+    direct_enc_cache = StreamState()
+    direct_dec_cache = StreamState()
     for pkt, t_idx, ch in zip(full_packets, trunc_tiers, chunks, strict=True):
         trunc = model.truncate_encoded(pkt, tier=t_idx)
         dec_post = model.decode_block(trunc, cache=rx_cache)
@@ -186,7 +180,7 @@ def test_sf_adaptive_allocation_and_ar_sep_roundtrip():
     assert float((dec1.reconstruction - dec2.reconstruction).abs().max().item()) == 0.0
 
 
-def test_sf_train_step_gan_and_scorer_calibration():
+def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
     torch.manual_seed(29)
     cfg = _tiny_sf_config()
     model = SFAdapTok(cfg, load_pretrained=False)
@@ -198,6 +192,8 @@ def test_sf_train_step_gan_and_scorer_calibration():
     trainable = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(trainable, lr=5e-4)
     d_opt = torch.optim.AdamW(disc.parameters(), lr=5e-4)
+    for optimizer in (opt, d_opt):
+        monkeypatch.setattr(optimizer, "step", lambda: None)
     clip = _video(128, 192, frames=8)
 
     res = sf_train_step(
@@ -214,20 +210,38 @@ def test_sf_train_step_gan_and_scorer_calibration():
         diagnostics=True,
         bf16=False,
     )
-    assert res.loss > 0.0 and res.grad_norm > 0.0
-    # Verify zero-initialized residual layers immediately moved on step 1!
-    assert float(model.decoder.to_haar.weight.abs().max().item()) > 0.0
-    assert float(model.stem.ctx_out.weight.abs().max().item()) > 0.0
+    assert res.loss > 0.0 and res.grad_norm > 0.0 and res.d_loss > 0.0
+    for weight in (model.decoder.to_haar.weight, model.stem.ctx_out.weight):
+        assert weight.grad is not None and bool(weight.grad.abs().any())
+        assert not bool(weight.detach().any())
+    assert all(p.grad is None or bool(p.grad.isfinite().all()) for p in model.parameters())
+    assert all(p.grad is not None and bool(p.grad.isfinite().all()) for p in disc.parameters())
 
     model.eval()
     model.requires_grad_(False)
     model.scorer.requires_grad_(True)
     model.scorer.train()
     s_opt = torch.optim.AdamW(model.scorer.parameters(), lr=1e-3)
+    monkeypatch.setattr(s_opt, "step", lambda: None)
     s_loss = calibrate_sf_scorer_step(model, s_opt, clip, spatial_lpips=None, bf16=False)
-    assert s_loss >= 0.0
+    assert 0.0 < s_loss < float("inf")
+    assert all(p.grad is not None and bool(p.grad.isfinite().all()) for p in model.scorer.parameters())
 
 
+def test_polar_bsq_ste_preserves_codes_and_gradients():
+    torch.manual_seed(31)
+    quantizer = GainShapePolarBSQ(16, dir_bits=11, gain_levels=4)
+    x = torch.randn(2, 12, 16, requires_grad=True)
+    output = quantizer(x, alpha=1.0, diagnostics=True)
+    torch.testing.assert_close(output.values, quantizer.dequantize(output.codes), rtol=0, atol=0)
+    assert output.diagnostics is not None
+    assert sum(output.diagnostics.unique_codes_per_block) > 2
+    output.values.square().mean().backward()
+    assert x.grad is not None and bool(x.grad.isfinite().all()) and bool(x.grad.abs().any())
+
+
+@pytest.mark.integration
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required for pretrained 1080p smoke test")
 @torch.inference_mode()
 def test_sf_pretrained_checkpoint_load_and_1080p_vram_gate():
