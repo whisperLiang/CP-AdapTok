@@ -75,6 +75,21 @@
       "69119": 0.0,
       "69121": 0.0,
       "103679": 0.0
+    },
+    "after_gate_e_fix_max_sender_receiver_anchor_delta": {
+      "2160": 0.0,
+      "4320": 0.0,
+      "8640": 0.0,
+      "17280": 0.0,
+      "34560": 0.0,
+      "69120": 0.0,
+      "103680": 0.0,
+      "2161": 0.0,
+      "34559": 0.0,
+      "34561": 0.0,
+      "69119": 0.0,
+      "69121": 0.0,
+      "103679": 0.0
     }
   },
   "adaptive_budgets": [
@@ -207,6 +222,68 @@
         "max_direct_vs_posthoc_anchor_diff": 0.0,
         "max_other_anchor_diffs": {
           "full_vs_truncated_receiver": 0.001953125,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 8168285696
+      }
+    },
+    "after_gate_e_fix": {
+      "native_16": {
+        "frames": 16,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 8032879616
+      },
+      "native_128": {
+        "frames": 128,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 8267818496
+      },
+      "spatial_and_temporal_tail": {
+        "frames": 7,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 6801575424
+      },
+      "DAVIS2017:blackswan": {
+        "frames": 50,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 8168200704
+      },
+      "DAVIS2017:car-roundabout": {
+        "frames": 64,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
+          "full_sender_vs_receiver": 0.0
+        },
+        "peak_bytes": 8168285696
+      },
+      "DAVIS2017:dog": {
+        "frames": 60,
+        "max_direct_vs_posthoc_rgb_diff": 0.0,
+        "max_direct_vs_posthoc_anchor_diff": 0.0,
+        "max_other_anchor_diffs": {
+          "full_vs_truncated_receiver": 0.0,
           "full_sender_vs_receiver": 0.0
         },
         "peak_bytes": 8168285696

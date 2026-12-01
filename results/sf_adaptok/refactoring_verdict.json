@@ -1,16 +1,17 @@
 {
-  "verdict": "FAIL",
+  "verdict": "PASS",
   "date": "2026-12-01",
   "branch": "SF-AdapTok",
   "baseline_sha": "22b847b47605132f38e35f02b99d39c8eb25bc58",
-  "implementation_sha": "a63998ba3ba6e524e7f5db4351605343438d405e",
-  "pushed": false,
+  "pure_refactoring_sha": "ab3ed7c6bd96a70bfcf61ac00195ceb95a173f2c",
+  "implementation_sha": "8b87f26d427ac32532a1b759045ab568c0fac572",
+  "pushed": true,
   "gates": {
     "A": "PASS",
     "B": "PASS",
     "C": "PASS",
     "D": "PASS",
-    "E": "FAIL",
+    "E": "PASS",
     "F": "PASS",
     "G": "PASS",
     "H": "PASS",
@@ -18,12 +19,35 @@
     "J": "PASS"
   },
   "blocked_gates": [],
-  "failure": {
-    "gate": "E",
-    "reason": "Full and varying-budget receivers produce different Base-Anchor values in both versions.",
-    "maximum_abs_delta": 0.00244140625,
+  "gate_e_resolution": {
+    "baseline_and_pure_refactor_max_abs_delta": 0.00244140625,
+    "fix_commit": "8b87f26d427ac32532a1b759045ab568c0fac572",
+    "fix_summary": "Materialize base_vals_a[:, :self.k_base].contiguous() in _BaseAnchorLatentProjector.forward so full-tier and base-only receivers share identical BF16 GEMM input strides.",
+    "post_fix_max_sender_receiver_anchor_delta": 0.0,
+    "post_fix_max_full_vs_truncated_receiver_anchor_delta": 0.0,
     "same_budget_direct_vs_posthoc_max_rgb_delta": 0.0,
     "same_budget_direct_vs_posthoc_max_anchor_delta": 0.0,
+    "post_fix_174f_quality": {
+      "uniform_103680": {
+        "global_psnr": 28.183677744374553,
+        "mean_frame_psnr": 28.9025577161294,
+        "ms_ssim": 0.9357959470529665,
+        "lpips": 0.1426223773809
+      },
+      "adaptive_69120": {
+        "global_psnr": 26.63901427470912,
+        "mean_frame_psnr": 27.190237477410005,
+        "ms_ssim": 0.897628328580966,
+        "lpips": 0.17146921860075545
+      },
+      "test_pixel_reads": 0
+    },
+    "post_fix_interleaved_ab_128f_max_changes_percent": {
+      "encode_paired_median_latency_change_percent": 0.014,
+      "decode_paired_median_latency_change_percent": 0.012,
+      "serial_paired_median_latency_change_percent": 0.012,
+      "peak_memory_change_percent": 0.0
+    },
     "evidence": "prefix_validation.json"
   },
   "counts": {
@@ -37,11 +61,11 @@
     },
     "production_source_lines": {
       "before": 16043,
-      "after": 5634
+      "after": 5635
     },
     "test_source_lines": {
       "before": 2964,
-      "after": 1248
+      "after": 1317
     }
   },
   "checkpoint_sha256": "2cebc2f5afbb6a54eb995589a87cc08824ffe760ccf2b7612acb3ce08e0978ce",
@@ -94,12 +118,12 @@
     }
   },
   "software": {
-    "pytest_full_with_official_weights": 68,
+    "pytest_full_with_official_weights": 70,
     "pytest_native": {
-      "passed": 67,
+      "passed": 69,
       "optional_integration_skip": 1
     },
-    "pytest_no_upstream_cpu": 66,
+    "pytest_no_upstream_cpu": 67,
     "mypy_modules": 42,
     "ruff": "PASS",
     "wheel_cpu_smoke": "PASS",
