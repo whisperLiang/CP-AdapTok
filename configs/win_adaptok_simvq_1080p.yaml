@@ -1,0 +1,15 @@
+model_type: fast_hd_adaptok
+arch: v3_win_adaptok
+width: 256
+heads: 8
+window_size: 12
+slice_tokens: 4
+tier_tokens_per_window: [4, 16, 52, 124, 268]
+enc_fusion_depth: 2
+enc_latent_depth: 3
+dec_latent_depth: 3
+dec_fusion_depth: 2
+quantizer: simvq
+quantizer_dim: 16
+simvq_codebook_size: 16384
+quant_anneal_steps: 100

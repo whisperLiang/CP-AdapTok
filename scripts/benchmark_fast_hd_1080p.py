@@ -33,18 +33,27 @@ def _summarize(run: Callable[[], Timing], frames: int, repeats: int, device: tor
 
 
 def _run_fast(model, source, tier, blocks, device) -> Timing:
-    from fast_hd import PyrAdapTok, TemporalStateCache
+    from fast_hd import PyrAdapTok, SFAdapTok, TemporalStateCache, WinAdapTok, WinStateCache
 
-    pyramid = isinstance(model, PyrAdapTok)
-    enc = TemporalStateCache() if pyramid else model.new_cache()
-    dec = TemporalStateCache()
+    if isinstance(model, (WinAdapTok, SFAdapTok)):
+        enc: object = WinStateCache()
+        dec: object = WinStateCache()
+        stateful = True
+    elif isinstance(model, PyrAdapTok):
+        enc = TemporalStateCache()
+        dec = TemporalStateCache()
+        stateful = True
+    else:
+        enc = model.new_cache()
+        dec = None
+        stateful = False
     steps = [torch.cuda.Event(enable_timing=True) for _ in range(2 * blocks + 1)]
     start = perf_counter()
     steps[0].record()
     for i in range(blocks):
         packed = model.encode_block(source, tier, enc)
         steps[2 * i + 1].record()
-        if pyramid:
+        if stateful:
             decoded = model.decode_block(packed, dec)
             enc, dec = packed.cache, decoded.cache
             pixels = decoded.reconstruction
@@ -62,12 +71,35 @@ def _run_fast(model, source, tier, blocks, device) -> Timing:
     )
 
 
-def _fast_rows(args, device, dtype, pyramid: bool) -> tuple[dict, ...]:
-    from fast_hd import FastHDAdapTok, FastHDConfig, PyrAdapTok, PyramidConfig
+def _fast_rows(args, device, dtype, arch: str | None) -> tuple[dict, ...]:
+    from fast_hd import (
+        FastHDAdapTok,
+        FastHDConfig,
+        PyrAdapTok,
+        PyramidConfig,
+        SFAdapTok,
+        SFAdapTokConfig,
+        WinAdapTok,
+        WinAdapTokConfig,
+    )
 
-    model: FastHDAdapTok | PyrAdapTok
+    model: FastHDAdapTok | PyrAdapTok | WinAdapTok | SFAdapTok
     compile_modules: tuple[torch.nn.Module, ...]
-    if pyramid:
+    if arch == "v5_sf_adaptok":
+        sf_config = SFAdapTokConfig.from_yaml(args.config)
+        model = SFAdapTok(sf_config, load_pretrained=args.checkpoint is None)
+        counts = model.token_counts(tuple(args.size))
+        stream_tiers = dict(zip(counts, range(len(counts)), strict=True))
+        warmup = max(args.warmup, 2)
+        compile_modules = (model.stem, model.decoder)
+    elif arch == "v3_win_adaptok":
+        win_config = WinAdapTokConfig.from_yaml(args.config)
+        model = WinAdapTok(win_config)
+        counts = model.token_counts(tuple(args.size))
+        stream_tiers = dict(zip(counts, range(len(counts)), strict=True))
+        warmup = max(args.warmup, 2)
+        compile_modules = (model.stem, model.decoder)
+    elif arch == "v2_pyr_adaptok":
         pyr_config = PyramidConfig.from_yaml(args.config)
         model = PyrAdapTok(pyr_config)
         counts = model.token_counts(tuple(args.size))
@@ -237,7 +269,6 @@ def main() -> None:
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
     arch = None if args.baseline_only else yaml.safe_load(args.config.read_text()).get("arch")
-    pyramid = arch == "v2_pyr_adaptok"
     metadata = {
         "gpu": torch.cuda.get_device_name(device),
         "size": args.size,
@@ -251,7 +282,7 @@ def main() -> None:
     }
     baseline = _load_baseline(args.baseline, metadata)
     with torch.cuda.device(device), torch.inference_mode():
-        rows = _official_rows(args, device, dtype) if args.baseline_only else _fast_rows(args, device, dtype, pyramid)
+        rows = _official_rows(args, device, dtype) if args.baseline_only else _fast_rows(args, device, dtype, arch)
     if args.baseline_only:
         metadata["weights"] = "frozen official checkpoint"
     encoded = json.dumps({**metadata, "rows": rows}, indent=2) + "\n"

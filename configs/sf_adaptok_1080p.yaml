@@ -1,0 +1,27 @@
+model_type: fast_hd_adaptok
+arch: v5_sf_adaptok
+pretrained_checkpoint: checkpoints/original_adaptok_official/c514b22615a140c06f4c9792e93cbef9e5c79f32/model.safetensors
+tile_pixels: 128
+patch_size: 8
+temporal_patch_size: 4
+vit_dim: 768
+vit_depth: 12
+vit_heads: 12
+vq_dim: 16
+codebook_size: 8192
+lora_rank: 16
+lora_alpha: 16.0
+unfreeze_top_vit_blocks: 2
+width_f8: 256
+width_f4: 160
+width_f2: 64
+seamless_heads: 8
+pre_context_depth: 2
+dec_fusion_depth: 4
+stage_b_dim: 256
+stage_b_depth: 4
+stage_b_heads: 8
+slice_tokens: 16
+foundation_tokens_per_window: 256
+tier_tokens_per_window: [16, 32, 64, 128, 256, 512, 768]
+quant_anneal_steps: 80

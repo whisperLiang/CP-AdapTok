@@ -1,5 +1,150 @@
 # Fast-HD AdapTok
 
+## SF-AdapTok v5.2（推荐高画质方案）
+
+`arch: v5_sf_adaptok`（Seamless Foundation + Spatiotemporal Detail，总参 `201.73M` / 可训练 `49.26M`）面向原生 1080p 离散 1D Token 高保真重建设计，由以下核心模块组成：
+
+- **预训练基础底座（`OfficialFoundationBackbone`，`173.36M`）**：纯 Python 零外部依赖加载官方 12 层 ViT-B 与 `8,192` VQ 码本（`13 bit/token`），使用 CUDA BF16 FlashAttention 4 帧流式编解码，通过 `LoRA(r=16)`（推理期自动合并零额外延迟）+ 顶层 2 Block 微调保留强视觉语义先验；推理期 `q_ste = q` 保证严格比特级零漂移。
+- **跨瓦片无缝去缝解码（`SeamlessDetailDecoder`）**：`1920×1080` 底边补齐至 `1920×1152`（`9×15 = 135` 个 `128×128` 瓦片），在 `norm_a` 尺度校准后经 `F16` 跨块 U-Net 桥接与 `shift=8` 滑窗注意力融合，结合显式 `128×128` 边界接缝损失抹除棋盘块效应。
+- **Stage-B 正交时空细节流（`StageBCausalDetailCodec`）**：对 `X - rgb_base` 像素残差做正交 `F8_mean`（256 tok）与 `F8_diff`（256 tok）局部网格 `GainShapePolarBSQ(dir_bits=10, gain_levels=8)`（`8,192` 码、`13 bit/token`）编码，实测码本利用率 `90%–98%`（`7,397–8,017 / 8,192`），经解耦 `DetailHeadB` 合成高频 Haar 细节。
+- **7 档渐进 1D 前缀阶梯**（`configs/sf_adaptok_1080p.yaml`，每瓦片 `[16, 32, 64, 128, 256, 512, 768]`，全帧 135 瓦片累计 `[2160, 4320, 8640, 17280, 34560, 69120, 103680]` tok/4f，对应 `0.0034 → 0.1625 bpp`）：
+  - `Base-Anchor` 跨块时序参考严格锁定保底前缀，实测 3 个 1080p 验证场景事后截断至 `8,640 / 34,560 / 69,120` tok 误差均为 **`max_abs_diff = 0.0`**；
+  - `encode_adaptive(frames, total_tokens)` 结合空间 AlexNet LPIPS 校准的 `WindowMarginScorer` 与 GPU `topk` 分配器实现逐瓦片变长预算分配，支持 `pack_ar_tokens` / `unpack_ar_tokens` 无损打包。
+
+```python
+import torch
+from fast_hd import SFAdapTok, SFAdapTokConfig, WinStateCache
+
+config = SFAdapTokConfig.from_yaml("configs/sf_adaptok_1080p.yaml")
+model = SFAdapTok(config).to("cuda", torch.bfloat16).eval()
+enc_cache, dec_cache = WinStateCache(), WinStateCache()
+
+with torch.inference_mode():
+    for frames in incoming_blocks:
+        encoded = model.encode_adaptive(frames, total_tokens=69120, cache=enc_cache)
+        decoded = model.decode_block(encoded, cache=dec_cache)
+        enc_cache, dec_cache = encoded.cache, decoded.cache
+        reconstructed = decoded.reconstruction
+```
+
+### SF-AdapTok v5.2 冻结 1080p 验证集与 H100 测速实测
+
+使用 `train` 集全部 120 段未缩放高清/1080p/2K/4K 视频（共 `10,209` 帧，其中 `54` 段 / `3,827` 帧为原生 1080p；`validation` 与 `test` 集像素读取均为 `0`）训练后的冻结验证实测：
+
+| 模型方案 | Token / 四帧 (bpp) | `blackswan` PSNR / MS-SSIM / LPIPS | `car-roundabout` PSNR / MS-SSIM / LPIPS | `dog` PSNR / MS-SSIM / LPIPS |
+| --- | ---: | ---: | ---: | ---: |
+| Official AdapTok (`4,320`) | 4,320 (`0.0068`) | 19.39 / 0.540 / 0.455 | 16.00 / 0.577 / 0.428 | 19.99 / 0.478 / 0.485 |
+| **SF-AdapTok v5.2 自适应 (`4,320`)** | 4,320 (`0.0068`) | **21.72 / 0.597 / 0.347** | **18.92 / 0.672 / 0.327** | **22.45 / 0.540 / 0.372** |
+| Official AdapTok (`8,640`) | 8,640 (`0.0135`) | 22.46 / 0.689 / 0.319 | 18.91 / 0.726 / 0.304 | 23.13 / 0.629 / 0.376 |
+| **SF-AdapTok v5.2 自适应 (`8,640`)** | 8,640 (`0.0135`) | **23.18 / 0.703 / 0.276** | **20.30 / 0.754 / 0.266** | **23.97 / 0.658 / 0.326** |
+| **SF-AdapTok v5.2 自适应 (`34,560`)** | 34,560 (`0.0542`) | 26.35 / 0.859 / **0.172** | **23.45 / 0.878 / 0.171** | 27.38 / 0.843 / **0.232** |
+| Official AdapTok 满档 (`69,120`) | 69,120 (`0.1083`) | 27.31 / 0.887 / 0.161 | 24.16 / 0.897 / 0.161 | 28.43 / 0.878 / 0.219 |
+| **SF-AdapTok v5.2 自适应 (`69,120`)** | 69,120 (`0.1083`) | **27.58 / 0.895 / 0.157** | **25.10 / 0.913 / 0.149** | **28.72 / 0.884 / 0.209** |
+| **SF-AdapTok v5.2 自适应 (`86,400`)** | 86,400 (`0.1354`) | **28.59 / 0.918 / 0.144** | **26.22 / 0.932 / 0.135** | **29.90 / 0.914 / 0.186** |
+| **SF-AdapTok v5.2 满档 (`103,680`)** | 103,680 (`0.1625`) | **29.23 / 0.934 / 0.131** | **26.31 / 0.937 / 0.131** | **31.03 / 0.937 / 0.164** |
+
+- **全长 174 帧冻结验证队列（满档 `103,680` tok/4f）**：全局 PSNR **`28.18 dB`**、帧均 PSNR **`28.90 dB`**、MS-SSIM **`0.9358`**、AlexNet LPIPS **`0.1427`**（`blackswan` 50 帧 `29.16 dB / 0.1324`，`car-roundabout` 64 帧 `26.06 dB / 0.1306`，`dog` 60 帧 **`31.22 dB / 0.1641`**）。
+- **H100 PCIe 1080p BF16 吞吐与恒定显存（Eager，5 次中位数，相对官方 `605.4 ms/4f · 3.038 GB`）**：
+
+| 档位 (Token / 四帧) | bpp | 16 帧编码 FPS | 解码 FPS | 显存 GB | 128 帧编码 FPS | 解码 FPS | 显存 GB | 端到端较官方提速 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tier 0 (`2,160`) | 0.0034 | 74.6 | 45.3 | 2.381 | 74.6 | 45.0 | 2.381 | 4.25× – 4.27× |
+| Tier 2 (`8,640`) | 0.0135 | 74.0 | 42.8 | 2.381 | 74.0 | 42.6 | 2.381 | 4.09× – 4.10× |
+| Tier 4 (`34,560`) | 0.0542 | 73.8 | 35.8 | 2.381 | 73.9 | 35.6 | 2.381 | 3.64× – 3.65× |
+| Tier 5 (`69,120`) | 0.1083 | 31.3 | 31.3 | 2.381 | 31.3 | 31.1 | 2.381 | 2.36× – 2.37× |
+| Tier 6 (`103,680`) | 0.1625 | 30.9 | 31.1 | 2.381 | 30.9 | 31.0 | 2.381 | 2.34× – 2.35× |
+
+```bash
+.venv-native/bin/python scripts/train_sf_adaptok.py --config configs/sf_adaptok_1080p.yaml --output .build/sf-adaptok/v52-trained
+.venv-native/bin/python scripts/evaluate_sf_adaptok.py --checkpoint .build/sf-adaptok/v52-trained/sf-adaptok.pt --output .build/sf-adaptok/eval-v52
+.venv-native/bin/python scripts/benchmark_fast_hd_1080p.py --config configs/sf_adaptok_1080p.yaml --checkpoint .build/sf-adaptok/v52-trained/sf-adaptok.pt --frames 16 128 --tiers 2160 4320 8640 17280 34560 69120 103680
+```
+
+## Win-AdapTok v3 / v3.1
+
+`arch: v3_win_adaptok` 采用全图连续二级 Haar-ConvNeXt 干路、宏窗口闭环多尺度子网格 1D 前缀编码、`Base-Anchor` 零漂移跨块运动对齐以及平移等变亚像素字典合成。模型以 `BCTHW` 接收 `[0, 1]` 浮点 RGB 四帧块，内部将 `1920×1080` 底边补齐至 `1920×1152`（`F16` 网格 `72×120`，精确划分为 `6×10 = 60` 个 `12×12` 宏窗口，解码后裁回原尺寸）。
+
+| 配置 | 每四帧累计 Token 档位 (1080p) | 窗口内子网格路径 (`12×12` 宏窗) | 解码器 / 量化器 | 参数量 |
+| --- | --- | --- | --- | ---: |
+| `win_adaptok_1080p.yaml` (v3) | 240 / 960 / 3,120 / 7,440 / 16,080 | `2×2`、`3×4`、`6×6`、`6×12`、`12×12` | 1×`CausalConvNeXt`/层 · 14-bit `BSQ` | 6.14M |
+| `win_adaptok_simvq_1080p.yaml` (v3) | 240 / 960 / 3,120 / 7,440 / 16,080 | `2×2`、`3×4`、`6×6`、`6×12`、`12×12` | 1×`CausalConvNeXt`/层 · 16-D `SimVQ` (16,384) | 6.4M |
+| `win_adaptok_v31_1080p.yaml` (v3.1) | 240 / 960 / 3,120 / 7,440 / 16,080 / 24,720 | `2×2`、`3×4`、`6×6`、`6×12`、`12×12`、`12×12` (双通残差) | 2×`CausalConvNeXt` + `F2` 小波细化 · 14-bit `BSQ` | 6.49M |
+
+各分段仅编码其空间奈奎斯特可分辨的子带与语义通道残差，按步长 `slice_tokens=4` 跨窗口切片交织打包，任意前缀 `codes[:, :k]` 均覆盖全图且严格等于早退编码输出。跨块参考特征仅由保底前缀 `K_base=240` 解码锁定，确保一次满档编码后任意档位事后截断长流零累积漂移（3 个验证场景实测 `max_abs_diff = 0.0`）。`encode_adaptive(frames, total_tokens)` 通过并行 `WindowMarginScorer` 与 GPU **整段边际密度贪心分配器**（优先完整升级高增益窗口子网格，最多仅拆分 1 个边界窗口精确对齐总预算；v3.1 分配器纯耗时 `0.325 ms/4f`）完成 60 个窗口的变长预算分配，并支持 `pack_ar_sequence` / `unpack_ar_sequence` `<SEP>` 一维序列无损互转。
+
+```python
+import torch
+from fast_hd import WinAdapTok, WinAdapTokConfig, WinStateCache
+
+config = WinAdapTokConfig.from_yaml("configs/win_adaptok_v31_1080p.yaml")
+model = WinAdapTok(config).to("cuda", torch.bfloat16).eval()
+enc_cache, dec_cache = WinStateCache(), WinStateCache()
+
+with torch.inference_mode():
+    for frames in incoming_blocks:
+        encoded = model.encode_adaptive(frames, total_tokens=16080, cache=enc_cache)
+        decoded = model.decode_block(encoded, cache=dec_cache)
+        enc_cache, dec_cache = encoded.cache, decoded.cache
+        reconstructed = decoded.reconstruction
+```
+
+### 训练、门禁与 1080p 基准实测（H100 PCIe BF16）
+
+```bash
+.venv-native/bin/python scripts/verify_win_adaptok_200steps.py
+.venv-native/bin/python scripts/train_win_adaptok.py --mode fair-768 --output .build/win-adaptok/fair-768
+.venv-native/bin/python scripts/train_win_adaptok.py --mode curriculum \
+  --config configs/win_adaptok_v31_1080p.yaml --max-videos 90 \
+  --lpips-net both --lpips-weight 0.35 --lpips-crop-size 512 --mse-weight 6.0 \
+  --output .build/win-adaptok/v31-clean
+.venv-native/bin/python scripts/evaluate_win_adaptok.py \
+  --config configs/win_adaptok_v31_1080p.yaml \
+  --checkpoint .build/win-adaptok/v31-clean/win-adaptok.pt
+.venv-native/bin/python scripts/benchmark_fast_hd_1080p.py \
+  --config configs/win_adaptok_v31_1080p.yaml --frames 16 --compile
+```
+
+独立冻结 Validation（原生 1080p，前 16 帧）重建对比：
+
+| 模型 | Token / 四帧 | `blackswan` PSNR / LPIPS | `car-roundabout` PSNR / MS-SSIM / LPIPS | `dog` PSNR / MS-SSIM / LPIPS |
+| --- | ---: | ---: | ---: | ---: |
+| Pyr-AdapTok v2 (768步满档) | 8,805 | 22.77 / 0.5046 | 19.19 / 0.5889 / 0.5634 | 23.77 / 0.5936 / 0.5044 |
+| Win-AdapTok v3 (`fair-768` 满档) | 16,080 | — | 20.64 / 0.7179 / 0.5222 | 25.40 / 0.7143 / 0.4381 |
+| Win-AdapTok v3 (`trained-long` 满档) | 16,080 | — | 22.76 / 0.8246 / 0.3284 | 27.22 / 0.8028 / 0.3296 |
+| Win-AdapTok v3.1 (`v31-gan` 未校准 GAN 消融) | 24,720 | 25.16 / 0.3955 | 22.38 / 0.8131 / 0.3854 | 26.85 / 0.8022 / 0.4129 |
+| Win-AdapTok v3.1-clean (Tier 0 保底) | 240 | 19.74 / 0.7613 | 16.10 / 0.4362 / 0.7350 | 20.64 / 0.4263 / 0.7237 |
+| Win-AdapTok v3.1-clean (Tier 2 均匀 / 事后截断) | 3,120 | 22.38 / 0.7004 | 18.87 / 0.6143 / 0.6415 | 23.49 / 0.5654 / 0.6738 |
+| Win-AdapTok v3.1-clean (3,120 自适应) | 3,120 | 22.36 / 0.6994 | 19.20 / 0.6260 / 0.6317 | 23.49 / 0.5641 / 0.6728 |
+| Win-AdapTok v3.1-clean (Tier 3 均匀) | 7,440 | 23.43 / 0.6136 | 20.15 / 0.6944 / 0.5560 | 24.57 / 0.6389 / 0.5711 |
+| Win-AdapTok v3.1-clean (7,440 自适应) | 7,440 | 23.73 / 0.6173 | 20.82 / 0.7257 / 0.5471 | 24.65 / 0.6426 / 0.5767 |
+| Win-AdapTok v3.1-clean (Tier 4 均匀) | 16,080 | 25.45 / 0.4579 | 22.23 / 0.8078 / 0.4299 | 26.80 / 0.7848 / 0.4220 |
+| Win-AdapTok v3.1-clean (16,080 自适应) | 16,080 | 25.53 / 0.4615 | **22.87** / **0.8239** / **0.4004** | 26.75 / 0.7780 / 0.4231 |
+| **Win-AdapTok v3.1-clean (Tier 5 满档)** | 24,720 | **26.47 / 0.3006** | **23.36 / 0.8481 / 0.3007** | **27.93 / 0.8390 / 0.3034** |
+| 官方预训练 AdapTok (195M · 128 分块) | 69,120 | — | 24.16 / — / 0.1614 | 28.43 / — / 0.2195 |
+
+全长冻结验证队列（共 174 帧：`blackswan` 50 帧 + `car-roundabout` 64 帧 + `dog` 60 帧）实测：`v3.1-clean` 满档实现平均帧 PSNR `25.45 dB`（全局 PSNR `24.15 dB`）、MS-SSIM `0.8377`、LPIPS `0.3073`（其中 `dog` 60 帧全局 PSNR `28.18 dB` / 均值 `28.53 dB`，`car-roundabout` 64 帧 `23.16 dB`，`blackswan` 含 2 帧非整除尾块 `22.71 dB` / 均值 `24.66 dB`）。
+
+H100 PCIe 1080p BF16 编解码吞吐与显存（五轮中位数，端到端提速相对官方 `294.77 + 307.46 = 602.23 ms/4f`）：
+
+| 版本与执行模式 | Token / 四帧 | 16 帧编码 FPS | 解码 FPS | 显存 GB | 128 帧编码 FPS | 解码 FPS | 显存 GB | 端到端提速 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v3 Eager 均匀 (满档) | 16,080 | 528.1 | 366.7 | 0.498 | 535.2 | 357.8 | 0.498 | 32.5× – 32.7× |
+| v3 Inductor (`--compile` 满档) | 16,080 | 603.6 | 503.8 | 0.332 | 617.8 | 485.0 | 0.332 | 41.1× – 41.5× |
+| v3.1 Eager 均匀 (保底 Tier 0) | 240 | 678.3 | 347.7 | 0.493 | 669.6 | 342.8 | 0.493 | 34.1× – 34.6× |
+| v3.1 Eager 均匀 (Tier 3) | 7,440 | 567.6 | 291.4 | 0.497 | 577.9 | 283.6 | 0.497 | 28.6× – 29.0× |
+| v3.1 Eager 均匀 (满档 Tier 5) | 24,720 | 500.8 | 281.5 | 0.499 | 513.3 | 275.3 | 0.499 | 27.0× – 27.1× |
+| v3.1 Eager 在线自适应 | 7,440 / 16,080 | 313.1 / 368.8 | 255.2 / 273.1 | 0.750 | — | — | — | 21.2× – 23.6× |
+| **v3.1 Inductor (Tier 0)** | 240 | **1,075.7** | **537.5** | **0.457** | — | — | — | **54.0×** |
+| **v3.1 Inductor (Tier 3)** | 7,440 | **802.6** | **411.2** | **0.463** | — | — | — | **40.9×** |
+| **v3.1 Inductor (满档 Tier 5)** | 24,720 | **672.5** | **391.9** | **0.464** | — | — | — | **37.3×** |
+
+### 已知局限与验证口径说明
+
+- **感知 LPIPS 仍落后于官方预训练 AdapTok**：v3.1-clean 满档已将 PSNR 差距大幅收窄至 `0.80 dB`（`car-roundabout` `23.36` vs `24.16`）与 `0.50 dB`（`dog` `27.93` vs `28.43`），且仅用 `2.8×` 更少 token 与 `30.1×` 更少参数（`6.49M` vs `195.06M`），但 AlexNet LPIPS（`0.301 / 0.303` vs 官方 `0.161 / 0.219`）仍有明显差距。消融实验表明，直接加入无梯度范数平衡的 PatchGAN（`v31-gan`）会在平滑表面引入高频椒盐噪声导致 PSNR/LPIPS 双降；要进一步压低 LPIPS 至 `< 0.20`，需在更大规模视频数据上配合 VQGAN 式 `calculate_adaptive_weight` 梯度平衡与更高容量解码器训练。
+- **200 步过拟合门禁口径**：`verify_win_adaptok_200steps.py` 门禁阈值为满档 `> 22 dB` 且提升 `≥ 3.5 dB`（v3 实测 `22.63 dB`），低于 `Pyr-AdapTok v2` 同一门禁的 `27.99 dB`（v2 过拟合高分中有 `10.8 dB` 源自 `25M` 坐标记忆缓冲，在未见验证集泛化跌至 `19.19 dB`）。
+- **自适应分配边界表现**：整段贪心分配器已解决 v3 在 `dog @ 3,120` 落后均匀前缀的问题，并在 `car-roundabout` 全部 4 档预算取得 `+0.27` 至 `+0.67 dB` 增益；在纹理高度均匀的 `dog @ 16,080` 下略低于均匀档 `-0.05 dB`。
+- **对比口径**：官方基线测速使用 PyTorch 2.5.1，本方案使用 PyTorch 2.9.1+cu130；官方预训练仅在 `car-roundabout` 与 `dog` 上保留了冻结对照指标，`blackswan` 为本方案补充的第三段冻结验证视频。
+
 ## Pyr-AdapTok v2
 
 `arch: v2_pyr_adaptok` 启用空间对齐残差金字塔。模型以 `BCTHW` 格式接收 `[0, 1]` 的浮点 RGB 四帧块，在右侧和底部补到 64 的倍数，再裁回输入尺寸。1080p 的 `F16 / F32 / F64 / F128` 网格为 `68×120 / 34×60 / 17×30 / 9×15`，其中 `17×30` 的底边在下一次下采样前复制一行，回采样后裁去该行。Haar 小波变换、空间与通道重排以及因果深度卷积保留局部结构。每个时间网格单元对应一个四帧块，时间戳取末帧。
