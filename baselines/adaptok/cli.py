@@ -12,14 +12,14 @@ import torch
 import yaml
 
 from common.artifacts import write_json
-from common.data import require_unsealed_path
+from common.data import require_unsealed_path, unsealed_file_hashes
 
 from .artifacts import exclusive_writer
 from .equivalence import check_equivalence
 from .metrics import FullFrameMetrics
 from .model_adapter import DEFAULT_REVISION, ROOT, OfficialAdapter, validate_budget
 from .runner import evaluate_video, prepare_source, summarize_experiment
-from .video_reader import file_sha256, manifest_sources, read_input, source_metadata
+from .video_reader import manifest_sources, read_input, source_metadata
 
 
 def arguments():
@@ -68,7 +68,8 @@ def input_records(args, config):
         return [{**metadata, "content_id": f"single:{path.stem}"}]
     if args.raw_color_range is None or args.raw_color_matrix is None:
         raise ValueError("raw YUV requires --raw-color-range and --raw-color-matrix; never guess colorimetry")
-    return [{"path": str(path), "content_id": f"single:{path.stem}", "sha256": file_sha256(path), "fps": args.fps,
+    return [{"path": str(path), "content_id": f"single:{path.stem}",
+             "sha256": unsealed_file_hashes((path,))[0], "fps": args.fps,
              "raw_yuv": {"width": args.raw_width, "height": args.raw_height, "pixel_format": args.raw_pixel_format,
                          "color_range": args.raw_color_range, "color_matrix": args.raw_color_matrix}}]
 

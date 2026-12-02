@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 import cv2
@@ -11,6 +12,7 @@ import numpy as np
 from torch import Tensor
 
 from common.paths import ROOT
+from pht_tok.integrity import sha256_file
 from pht_tok.media import NATIVE_SHAPE, rgb_tensor
 
 ALLOWED_ROLES = {"train": {"train"}, "validation": {"validation", "historical-development"}}
@@ -32,14 +34,34 @@ def sealed_roots(records: list[dict]) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(root.resolve() for root in roots))
 
 
-def require_unsealed_path(path: Path) -> Path:
+def _test_records() -> list[dict]:
+    return json.loads((ROOT / "data/manifests/cpat_test.json").read_bytes())["records"]
+
+
+def _unsealed_path(path: Path, sealed: tuple[Path, ...]) -> Path:
     candidate = path.resolve()
-    manifest = ROOT / "data/manifests/cpat_test.json"
-    records = json.loads(manifest.read_bytes())["records"]
-    sealed = sealed_roots(records)
     if any(candidate.is_relative_to(source) or source.is_relative_to(candidate) for source in sealed):
         raise PermissionError("Test remains sealed")
     return candidate
+
+
+def require_unsealed_path(path: Path) -> Path:
+    return _unsealed_path(path, sealed_roots(_test_records()))
+
+
+def _frame_hashes(records: list[dict]) -> set[str]:
+    return {frame["sha256"] for row in records for frame in row["frame_hashes"]}
+
+
+def unsealed_file_hashes(paths: Iterable[Path]) -> list[str]:
+    """Reject Test paths and byte-identical aliases before opening a media decoder."""
+    records = _test_records()
+    sealed = sealed_roots(records)
+    forbidden = _frame_hashes(records)
+    hashes = [sha256_file(_unsealed_path(path, sealed)) for path in paths]
+    if not forbidden.isdisjoint(hashes):
+        raise PermissionError("input aliases sealed Test content")
+    return hashes
 
 
 def load_manifests(directory: Path) -> tuple[dict, dict]:
@@ -62,7 +84,7 @@ class AuditedFrames:
         self.hashes = hashes
         self.counts = dict.fromkeys(splits, 0)
         self._sealed_paths = sealed_roots(splits["test"])
-        self._sealed_hashes = {frame["sha256"] for row in splits["test"] for frame in row["frame_hashes"]}
+        self._sealed_hashes = _frame_hashes(splits["test"])
         self._sealed_videos = {row["content_id"] for row in splits["test"]}
         self._catalog = {split: {row["content_id"]: row for row in rows} for split, rows in splits.items()
                          if split in ALLOWED_ROLES}
@@ -91,19 +113,27 @@ class AuditedFrames:
         if not path.is_relative_to(root):
             raise ValueError("source frame escapes its manifest directory")
         data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != item["sha256"]:
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in self._sealed_hashes:
+            raise PermissionError("file aliases sealed Test content")
+        if digest != item["sha256"]:
             raise ValueError(f"source bytes do not match audited manifest: {path}")
         return data
 
-    def read(self, split: str, video: str, index: int) -> Tensor:
+    def verified_frame_bytes(self, split: str, video: str, index: int) -> bytes:
+        """Check the frozen identity of a frame before decoding any pixels."""
         row = self.catalog(split)[video]
         if row["role"] not in ALLOWED_ROLES[split] or video in self._sealed_videos:
             raise PermissionError("source role is outside the allowed split")
         if type(index) is not int or not 0 <= index < len(row["frame_hashes"]):
             raise ValueError("frame index is outside the manifest")
-        data = self._open_allowed(row, row["frame_hashes"][index])
+        return self._open_allowed(row, row["frame_hashes"][index])
+
+    def read(self, split: str, video: str, index: int) -> Tensor:
+        data = self.verified_frame_bytes(split, video, index)
         self.counts[split] += 1
         image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        row = self._catalog[split][video]
         if image is None or tuple(image.shape[:2]) != tuple(reversed(row["resolution"])):
             raise ValueError(f"decoded RGB dimensions differ from the manifest: {video} frame {index}")
         return rgb_tensor(image)

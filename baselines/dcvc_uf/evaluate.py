@@ -155,7 +155,9 @@ def main() -> None:
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     if args.uvg:
-        src = args.uvg.resolve()
+        from common.inputs import published_uvg_path
+
+        src = published_uvg_path(args.uvg)
         if src.parent != work / "media" or src.stat().st_size < 129 * 3110400:
             raise ValueError("the locked UVG sample must contain at least 129 complete frames")
         sources = {src.name: {"width": 1920, "height": 1080, "frames": 129, "fps": 120,

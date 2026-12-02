@@ -8,12 +8,21 @@ import cv2
 import torch
 from torch import Tensor
 
-from common.data import AuditedFrames, load_cohort
+from common.data import AuditedFrames, load_cohort, require_unsealed_path
 from common.paths import ROOT
+from pht_tok.integrity import sha256_file
 from pht_tok.media import NATIVE_SHAPE
 
 COHORT = ROOT / "configs/validation_cohort.json"
 PLAN = ROOT / "configs/sequence_manifest.json"
+UVG_SHA256 = "d0a024c975e0c6b671c53272b6265ce04066785c2e5ae0d0f30b061a9e47b925"
+
+
+def published_uvg_path(path: Path) -> Path:
+    path = require_unsealed_path(path)
+    if path.name != "ShakeNDry_1920x1080_120fps_420_8bit_YUV.yuv" or sha256_file(path) != UVG_SHA256:
+        raise ValueError("expected the frozen UVG ShakeNDry asset")
+    return path
 
 
 def json_at(path):

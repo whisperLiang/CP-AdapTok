@@ -5,8 +5,7 @@ import math
 import torch
 
 from common.metrics import MetricSuite
-
-from .video_reader import file_sha256
+from pht_tok.integrity import sha256_file as file_sha256
 
 
 def psnr(mse):

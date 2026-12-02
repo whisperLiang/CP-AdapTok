@@ -12,8 +12,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from common.data import require_unsealed_path
-from common.inputs import COHORT, inputs, source_clips
+from common.inputs import COHORT, inputs, published_uvg_path, source_clips
 from common.metrics import MetricSuite, metric_hashes
 from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
@@ -69,9 +68,7 @@ class Source:
 
 
 def uvg_source(path: Path, count: int) -> Source:
-    if path.name != "ShakeNDry_1920x1080_120fps_420_8bit_YUV.yuv":
-        raise ValueError("expected the published UVG ShakeNDry asset")
-    with YUV420Reader(str(require_unsealed_path(path)), WIDTH, HEIGHT) as reader:
+    with YUV420Reader(str(published_uvg_path(path)), WIDTH, HEIGHT) as reader:
         frames = [ycbcr420_to_444_np(*reader.read_one_frame()) for _ in range(count)]
     yuv = torch.from_numpy(np.stack(frames)).cuda().half() / 255 - 0.5
     rgb = ycbcr2rgb(yuv.float() + 0.5)

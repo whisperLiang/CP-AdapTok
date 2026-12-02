@@ -11,27 +11,28 @@ import cv2
 import numpy as np
 import torch
 
-from common.data import dataset_path, require_unsealed_path
-from pht_tok.integrity import sha256_file as file_sha256
-from pht_tok.media import VideoSpec, read_video
+from common.data import dataset_path, require_unsealed_path, unsealed_file_hashes
+from pht_tok.media import IMAGE_TYPES, VideoSpec, read_video
 
 
 def source_metadata(path, fps=30):
     path = require_unsealed_path(Path(path))
     if path.is_dir():
-        images = sorted(p for p in path.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+        images = sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_TYPES)
         if not images:
             raise ValueError(f"empty image sequence: {path}")
-        hashes = [{"file": p.name, "sha256": file_sha256(p)} for p in images]
+        hashes = [{"file": p.name, "sha256": digest}
+                  for p, digest in zip(images, unsealed_file_hashes(images), strict=True)]
         digest = hashlib.sha256(b"".join(bytes.fromhex(row["sha256"]) for row in hashes)).hexdigest()
         image = cv2.imread(str(images[0]))
         h, w = image.shape[:2]
         return {"path": str(path), "sha256": digest, "frame_hashes": hashes, "width": w, "height": h,
                 "fps": fps, "fps_nominal": True, "source_frames": len(images)}
+    sha256 = unsealed_file_hashes((path,))[0]
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         raise ValueError(f"cannot open video: {path}")
-    metadata = {"path": str(path), "sha256": file_sha256(path), "width": int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
+    metadata = {"path": str(path), "sha256": sha256, "width": int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
                 "height": int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)), "fps": capture.get(cv2.CAP_PROP_FPS),
                 "source_frames": int(capture.get(cv2.CAP_PROP_FRAME_COUNT)), "fps_nominal": False}
     capture.release()
@@ -59,14 +60,19 @@ def read_input(path, frames=16, start=0, fps=30, raw_yuv=None, metadata=None):
     if path.suffix.lower() == ".yuv":
         if raw_yuv is None:
             raise ValueError("raw YUV requires width, height, pixel_format, color_range and color_matrix")
+        digest = unsealed_file_hashes((path,))[0]
         clip = read_yuv(path, frames, start, fps=fps, **raw_yuv)
-        metadata = {"path": str(path), "sha256": file_sha256(path), "fps": fps, **raw_yuv}
+        metadata = {"path": str(path), "sha256": digest, "fps": fps, **raw_yuv}
     else:
+        if metadata is not None:
+            paths = (sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_TYPES)[start:start + frames]
+                     if path.is_dir() else [path])
+            unsealed_file_hashes(paths)
         metadata = dict(metadata or source_metadata(path, fps))
         clip = read_video(VideoSpec(str(path), frames=frames, start=start, fps=metadata["fps"]))
     metadata = {**metadata, "start": start, "frames": frames, "read_ms": (time.perf_counter() - begin) * 1000,
                 "shape": list(clip.shape), "rgb_sha256": hashlib.sha256(clip.numpy().tobytes()).hexdigest(),
-                "rgb_conversion": "ffmpeg explicit range/matrix" if raw_yuv else "common.video.read_video; OpenCV BGR to RGB; float32 /255",
+                "rgb_conversion": "ffmpeg explicit range/matrix" if raw_yuv else "OpenCV BGR to RGB; float32 /255",
                 "resize": False}
     if tuple(clip.shape) != (frames, 3, 1080, 1920) or not bool(torch.isfinite(clip).all()):
         raise ValueError(f"expected real native T,3,1080,1920 RGB frames, got {tuple(clip.shape)}")

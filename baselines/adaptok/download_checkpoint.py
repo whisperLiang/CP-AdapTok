@@ -8,8 +8,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+from pht_tok.integrity import sha256_file as file_sha256
+
 from .model_adapter import DEFAULT_REVISION, REPO_ID
-from .video_reader import file_sha256
 
 
 def download_part(root, url, start, end):

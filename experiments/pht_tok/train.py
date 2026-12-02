@@ -8,6 +8,7 @@ import math
 import os
 import random
 import time
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from torch.nn.utils import clip_grad_norm_
 from torch.utils.data import DataLoader, Dataset
 
 from common.artifacts import write_json
-from common.data import dataset_path, require_unsealed_path
+from common.data import AuditedFrames, dataset_path, require_unsealed_path
 from common.inputs import PLAN, frozen_data, inputs, json_at, source_clips
 from experiments.pht_tok.permutation import permute_video_state_dict, rank_quadrant_channels
 from pht_tok.config import NATIVE_FRAMES, SKIP_THRESHOLD
@@ -37,11 +38,12 @@ from third_party.DCVC.src.utils.common import (
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb
 
 
-def load_strict_train_sequences(min_frames: int) -> list[dict]:
+def load_strict_train_sequences(min_frames: int, *, reader: AuditedFrames | None = None) -> list[dict]:
     """Load Train-only sequences from cpat_train.json, strictly excluding Calibration, Validation, and Test."""
     plan = json_at(PLAN)
     holdout_ids = {row["video"] for row in plan["training"]["holdout"]}
-    reader, _, _ = frozen_data()
+    if reader is None:
+        reader, _, _ = frozen_data()
     sequences = []
     for cid, rec in reader.catalog("train").items():
         if rec["role"] != "train" or cid in holdout_ids:
@@ -49,11 +51,7 @@ def load_strict_train_sequences(min_frames: int) -> list[dict]:
         seq_dir = require_unsealed_path(dataset_path(rec["path"]))
         if not seq_dir.is_dir():
             continue
-        files = sorted(
-            p for p in seq_dir.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg")
-        )
-        if any(file.is_symlink() for file in files):
-            files = [require_unsealed_path(file) if file.is_symlink() else file for file in files]
+        files = [seq_dir / frame["file"] for frame in rec["frame_hashes"]]
         if len(files) >= min_frames:
             w, h = rec["resolution"]
             sequences.append({"content_id": cid, "files": files, "width": w, "height": h})
@@ -65,15 +63,22 @@ def load_strict_train_sequences(min_frames: int) -> list[dict]:
 class VideoCropDataset(Dataset):
     """Random spatio-temporal crop dataset strictly restricted to non-holdout Train clips."""
 
-    def __init__(self, sequences: list[dict], seq_len: int, patch_h: int, patch_w: int, steps_per_epoch: int):
+    def __init__(self, sequences: list[dict], seq_len: int, patch_h: int, patch_w: int, steps_per_epoch: int,
+                 *, reader: AuditedFrames):
         self.sequences = sequences
         self.seq_len = seq_len
         self.patch_h = patch_h
         self.patch_w = patch_w
         self.steps = steps_per_epoch
+        self.reader = reader
 
     def __len__(self) -> int:
         return self.steps
+
+    def _rgb(self, video: str, index: int) -> np.ndarray:
+        raw = self.reader.verified_frame_bytes("train", video, index)
+        with Image.open(BytesIO(raw)) as frame:
+            return np.asarray(frame.convert("RGB"), dtype=np.uint8)
 
     def __getitem__(self, idx: int) -> Tensor:
         seq = self.sequences[random.randrange(len(self.sequences))]
@@ -82,7 +87,7 @@ class VideoCropDataset(Dataset):
         start = random.randint(0, max_start)
         flip = random.random() < 0.5
 
-        first_img = np.asarray(Image.open(files[start]).convert("RGB"), dtype=np.uint8)
+        first_img = self._rgb(seq["content_id"], start)
         h, w, _ = first_img.shape
         y0 = random.randint(0, max(0, h - self.patch_h))
         x0 = random.randint(0, max(0, w - self.patch_w))
@@ -92,7 +97,7 @@ class VideoCropDataset(Dataset):
             arr = (
                 first_img
                 if offset == 0
-                else np.asarray(Image.open(files[start + offset]).convert("RGB"), dtype=np.uint8)
+                else self._rgb(seq["content_id"], start + offset)
             )
             patch = arr[y0:y0 + self.patch_h, x0:x0 + self.patch_w]
             if patch.shape[0] < self.patch_h or patch.shape[1] < self.patch_w:
@@ -528,7 +533,8 @@ def run_training(args: argparse.Namespace) -> dict:
     device = torch.device("cuda")
     delay = NATIVE_FRAMES[args.backend]
     seq_len = 1 + args.cascade_units * delay
-    sequences = load_strict_train_sequences(min_frames=seq_len)
+    data_reader, _, _ = frozen_data()
+    sequences = load_strict_train_sequences(min_frames=seq_len, reader=data_reader)
 
     i_net = DMCI().to(device).eval().requires_grad_(False)
     i_net.load_state_dict(get_state_dict(args.base_weights / "cvpr2026_image.pth.tar"), strict=True)
@@ -581,11 +587,13 @@ def run_training(args: argparse.Namespace) -> dict:
 
     split_step = int(args.steps * 0.65)
     ds_low = VideoCropDataset(
-        sequences, seq_len, args.patch_low, args.patch_low, max(split_step, 1) * args.batch_size
+        sequences, seq_len, args.patch_low, args.patch_low, max(split_step, 1) * args.batch_size,
+        reader=data_reader,
     )
     ds_high = VideoCropDataset(
         sequences, seq_len, args.patch_high, args.patch_high,
         max(args.steps - split_step, 1) * max(1, args.batch_size // 2),
+        reader=data_reader,
     )
     loader_low = iter(DataLoader(ds_low, batch_size=args.batch_size, num_workers=4, pin_memory=True, drop_last=True))
     loader_high = iter(DataLoader(
