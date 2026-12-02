@@ -1,24 +1,49 @@
 # Reproduction commands
 
-## Build the pinned environment
+## Build the production environment
 
-Run from the repository root. The reference environment uses Python 3.12, PyTorch 2.9.1+cu130, CUDA 13.0 and CUTLASS at `4370102f9dacab813282e1d67722fceb0b90a019`. Initialize the DCVC and AdapTok submodules before building. Use the [official weight checksums](configs/baselines/dcvc_uf.json) and the [A1–A4 bundle manifest](results/pht_tok/ordered/checkpoint_manifest.json) to validate checkpoint paths.
+The reference stack uses Python 3.12, PyTorch 2.9.1+cu130, CUDA 13.0 and the [DCVC/CUTLASS source pins](native/dependencies.json). The build directory can be anywhere. Use a fresh output path to reproduce a clean build.
+
+~~~sh
+git submodule update --init third_party/DCVC
+python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu130
+python -m pip install -r native/requirements.txt
+export PYTHON_BIN="$(command -v python)"
+export CUDA_HOME=/path/to/cuda-13.0
+export CUTLASS_HOME=/path/to/pinned/cutlass
+export PHT_BUILD_ROOT="$PWD/.build/pht-tok"
+bash native/build.sh cpu
+bash native/build.sh official
+bash native/build.sh dual
+python -m pip wheel --no-deps --wheel-dir dist .
+~~~
+
+For CPU-only builds, install the CPU PyTorch wheel and run `native/build.sh cpu`. `official/site` holds the stock CUDA extension. `dual/site` holds the LD/HT-S progressive CUDA and rANS extensions. Select one site per Python process.
+
+In a separate deployment environment, install the same PyTorch variant and the wheel with the CLI extra. Copy the locally built extensions to the environment's site-packages and start from a media or deployment directory.
+
+~~~sh
+python -m pip install 'dist/cp_adaptok-0.2.0-py3-none-any.whl[cli]'
+cp "$PHT_BUILD_ROOT/dual/site/"*.so "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/"
+pht-tok --backend hts --profile psnr --checkpoint /path/to/a3 \
+  --input /path/to/video.mp4 --qp 32 --frames 9 --output /path/to/access-units
+~~~
+
+The wheel contains the [production profiles](pht_tok/profiles.json) and the Python portion of the pinned DCVC runtime. Build the native extensions for the deployment host's CUDA/PyTorch ABI. Use the [official weight checksums](configs/baselines/dcvc_uf.json) for the stock control and the [training manifest](results/pht_tok/ordered/checkpoint_manifest.json) for A1–A4 provenance.
+
+## Set up research workflows
+
+Run the benchmark dispatcher from the repository root. Initialize the AdapTok submodule for official AdapTok comparisons. The research lock includes the shared build dependencies.
 
 ~~~sh
 git submodule update --init --recursive
-python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu130
+python -m pip install torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu130
 python -m pip install -r configs/baselines/native-requirements.txt
-python -m pip install -e '.[dev,eval]'
-export PYTHON_BIN="$(command -v python)"
-export CUDA_HOME=/path/to/cuda-13.0
-export CUTLASS_HOME=/path/to/cutlass
+python -m pip install -e '.[cli,train,eval,dev]'
 export OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
 export PYTORCH_ALLOC_CONF=expandable_segments:True
-bash experiments/pht_tok/native/build.sh dual
-export PYTHONPATH="$PWD/.build/pht-tok/dual/site:$PWD"
+export PYTHONPATH="$PHT_BUILD_ROOT/dual/site:$PWD"
 ~~~
-
-CPU-only CI builds use `build.sh cpu` with CPU PyTorch and set `PYTHONPATH="$PWD/.build/pht-tok/cpu/site:$PWD"`. Build the stock CUDA control with `build.sh official`, then use its `official/site` in a separate process. A clean build can set `PHT_BUILD_ROOT` to an empty output directory.
 
 ## Zero-update evaluation
 
@@ -45,10 +70,10 @@ python -m benchmarks mutations --output "$OUT/mutations_cpu.json"
 python -m benchmarks mutations --gpu --output "$OUT/mutations_gpu.json"
 ~~~
 
-The network command uses a supplied timing table. Use the published timing CSV for the frozen network regression and the new runtime output for a new timing scenario. CUDA kernel diagnosis uses PyTorch profiler. Optional CUDA API interception uses the existing driver shim.
+The research readers verify native pixel sources against the frozen Train, Calibration and Validation plans. The runtime accepts the pinned UVG ShakeNDry file. The network command uses a supplied timing table. Use the published timing CSV for the frozen network regression and the new runtime output for a new timing scenario. CUDA kernel diagnosis uses PyTorch profiler. Optional CUDA API interception uses the existing driver shim.
 
 ~~~sh
-c++ -std=c++17 -shared -fPIC -O2 experiments/pht_tok/native/count_cuda_calls.cpp \
+c++ -std=c++17 -shared -fPIC -O2 experiments/pht_tok/count_cuda_calls.cpp \
   -ldl -o "$PWD/.build/pht-tok/count_cuda_calls.so"
 LD_PRELOAD="$PWD/.build/pht-tok/count_cuda_calls.so" python -m benchmarks runtime \
   --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" --uvg "$PHT_UVG" \

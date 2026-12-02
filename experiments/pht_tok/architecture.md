@@ -2,6 +2,16 @@
 
 `CodecConfig` resolves backend, partition size and reference cut. `PHTTok` converts RGB, manages independent native endpoints and returns immutable byte boundaries. It supports explicit checkpoint directories and verifies the published bundle when a profile is selected.
 
+## Runtime and research boundaries
+
+`pht_tok.native.adapter` owns the pinned DCVC-UF model loading, color conversion, I-frame operations, reference installation and native P-frame calls. `pht_tok.native.wire` owns native NAL parsing and writing. `pht_tok.native.units` plans native access units. The stock reference harness shares the NAL reader and invokes Microsoft's independent entry point for its control. `pht_tok.official_adapter` handles progressive latent analysis, synthesis and reference snapshots on the same native models.
+
+The `native/` build scripts read `native/dependencies.json` and apply the same ordered patches to a copy of the official extension sources. The CUDA call-count shim belongs to the experiment tooling. The Python wheel contains the codec, `pht_tok/profiles.json` and the pinned DCVC Python runtime. Profile verification updates the original salted model identifier and the per-file SHA256 from the same sequential reads. PyTorch loads each endpoint's model separately when needed.
+
+Training, evaluation, official baselines and replay import the runtime. Research readers handle the dataset manifests and enforce the Test seal. The archived checkpoint manifest records how the weights were obtained.
+
+## Wire and reference state
+
 A prediction unit uses the official DCVC-UF encoder, hyperprior, spatial prior and native quantized symbols. `Layout` orders each native mask by dyadic channel bands within its 64-channel quadrant. The native `PartitionPlan` and signed rANS bank pack a hyperprior record followed by 8 or 16 independent records. The decoder processes complete records as they arrive and can keep rendering later prefixes after committing the reference once.
 
 | Record | LD | HT-S |
@@ -18,6 +28,8 @@ Reference equivalence is defined at zero tolerance for the same software and GPU
 
 ## Downstream
 
-AdaptiveTokStream's checked-out submodule pins `73946752f8f8b6fe2c93a9954faa7140c1e3c458`. Its production adapter uses explicit 8/16-stage modes and fixed reference cuts. Private imports used by that checkout are `PHTTok._mode`, `centered_yuv`, `official_settings`, `PHTEncoder`, `PHTDecoder`, `ChunkHeader` and `NativeEntropy.y_tables/z_tables`. The checkpoint manifest and native CUDA patch paths are stable.
+The audited AdaptiveTokStream worktree pins Ordered CP-AdapTok at `73946752f8f8b6fe2c93a9954faa7140c1e3c458` and Native DCVC at the CP-AdapTok main pin. When moving Ordered to this branch, update its gitlink and runtime pin together. Import `NativeNetworks` from `pht_tok.native.adapter`. Use `pht_tok.config.resolve_checkpoint` and `profile_hashes` with `psnr` for A3 or `perceptual` for A4. Build the Ordered environment via `native/build.sh dual` and the stock environment via `native/build.sh official`. The Native DCVC consumer on the original main pin uses that revision's baseline paths.
 
-When bumping the pin, take `Source`, `load_cohort_sources("calibration")` and `Quality` from `experiments.pht_tok.replay`. Take `evaluate_progressive_method` and `summarize_evaluation` from `experiments.pht_tok.evaluate`. Set `layers` and `reference_layers` explicitly for reproducibility. PHT1 prediction or PRECISION reproduction requires the archive tag.
+The production API and the probed private interfaces remain available. These include `PHTTok._mode`, `centered_yuv`, `official_settings`, `PHTEncoder`, `PHTDecoder`, `ChunkHeader` and `NativeEntropy.y_tables/z_tables`. Standalone native NAL and unit types are in `pht_tok.native.wire` and `pht_tok.native.units`.
+
+For downstream research, import `Source`, `load_cohort_sources("calibration")` and `Quality` from `experiments.pht_tok.replay`, and `evaluate_progressive_method` and `summarize_evaluation` from `experiments.pht_tok.evaluate`. Specify layers and reference cuts explicitly in comparisons. The archive tag retains PHT1 prediction and PRECISION reproduction.

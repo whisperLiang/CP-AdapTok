@@ -1,6 +1,6 @@
 # PHT-Tok experiments
 
-Use the top-level `python -m benchmarks` dispatcher with a pinned checkout and native extensions.
+Run `python -m benchmarks` from the research checkout after building the pinned extensions with `native/build.sh`. Experiments and official DCVC-UF comparisons use the same native adapter as production. Use the separate [production install](../../README.md#production) for deployment.
 
 | Command | Operation | Input role |
 |---|---|---|
@@ -14,6 +14,8 @@ Use the top-level `python -m benchmarks` dispatcher with a pinned checkout and n
 | `compare calibration` | Match fixed-width AdapTok rates to physical PHT-Tok bytes | Calibration only |
 | `figures` | Regenerate PDF, PNG or SVG from experiment ledgers | Existing results |
 | `mutations` | Directed CPU or GPU mutations in disposable directories | Synthetic test inputs |
+
+Research readers verify the frozen Train, Calibration and Validation identities. They reject Test paths and copied Test frame content before decoding. The archived training manifest records A1–A4 provenance. Runtime checksum validation uses the bundled production profiles.
 
 The retained Validation JSON per configuration contains the curves, byte totals, equal-quality extra rates and adjacent-prefix reversals. Run `evaluate --engineering` for the independent receive, random budgets and full-reference native checks. Fresh runs also emit per-unit frame metrics. Calibration comparisons use the [official 64-point RD table](../../results/dcvc_uf/native_rd.csv). Validation BD-Rate integrates only the measured shared quality interval.
 
