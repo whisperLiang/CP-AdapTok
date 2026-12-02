@@ -18,4 +18,6 @@ Stage-A 先提供每瓦片最多 256 个 Foundation Token。Stage-B1 随后提�
 
 `encode_block` 和 `encode_adaptive` 产生 `EncodedBlock`，包含可交给解码端的 `TokenPacket` 与本地 `StreamState`。`decode_block` 返回 RGB 和下一状态。`forward_stream` 提供带独立收发状态的迭代接口。`truncate_encoded` 保留均匀包的长度前缀。
 
-Base-Anchor 由每瓦片最先出现的基础 Token 和上个 Chunk 的参考计算。相同预算序列下，独立解码端对直接低档与满档事后截断得到逐元素相同的结果。H100 上满档解码与变档解码的 Base-Anchor 存在由数值路径产生的差异，见配对测试。 [验收记录](../results/sf_adaptok/refactoring_report.md)
+Base-Anchor 仅依赖每瓦片的基础 Token 和上一 Chunk 的参考。`_BaseAnchorLatentProjector.forward` 对基础 Token 的浮点切片调用 `.contiguous()`，使不同预算以相同的连续张量布局和 stride 进入投影。该修复只调整内存布局，沿用原模型参数和网络结构。
+
+同一 H100 BF16 执行配置下，独立收发端及满档与变档解码端的 Base-Anchor 最大绝对差均为 `0.0`。同一预算序列下，直接低档与满档事后截断的重建逐元素一致。任意异构硬件之间的逐位一致性仍待验证。 [验收记录](../results/sf_adaptok/refactoring_report.md)

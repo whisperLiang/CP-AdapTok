@@ -1,6 +1,10 @@
 # SF-AdapTok v5.2 重构验收
 
-**总体裁决为 PASS。** 工程清理、真实权重配对、174 帧质量和 H100 性能均通过验收。纯重构里程碑提交 `ab3ed7c6bd96a70bfcf61ac00195ceb95a173f2c` 与冻结基线 `22b847b47605132f38e35f02b99d39c8eb25bc58` 逐元素一致，同时复现了基线原有的 Gate E 满档对变档 Base-Anchor BF16 stride 差异（最大 `0.00244140625`）。随后在独立提交 `8b87f26d427ac32532a1b759045ab568c0fac572` 中对 `_BaseAnchorLatentProjector.forward` 的基础切片执行 `.contiguous()` 并补充回归测试，全部 13 组均匀前缀与 6 条长流的 Base-Anchor 差异归零（`0.0`），174 帧质量与 H100 性能均无退化。
+## 分阶段裁决
+
+1. 纯工程重构 `ab3ed7c6bd96a70bfcf61ac00195ceb95a173f2c` 与原始基线 `22b847b47605132f38e35f02b99d39c8eb25bc58` 的配对输出逐元素一致。Gate E 在两版均复现，满档与变档解码端的 Base-Anchor 最大绝对差为 `0.00244140625`，其余门禁通过。 [纯重构 FAIL 裁决](https://github.com/whisperLiang/CP-AdapTok/blob/ab3ed7c6bd96a70bfcf61ac00195ceb95a173f2c/results/sf_adaptok/refactoring_verdict.json)
+2. Base-Anchor 修复 `8b87f26d427ac32532a1b759045ab568c0fac572` 统一了基础 Token 投影输入的张量布局。Gate E 通过，13 组均匀前缀及 6 条长流的参考差值归零。修复后质量为独立测量值，174 帧 Validation 质量和 H100 性能均通过配对验收。 [修复后测量](refactoring_verdict.json)
+3. 最终综合工程裁决为 **PASS**，Gate A–J 全部通过。
 
 ## 基线与资产
 
@@ -68,6 +72,8 @@ Original AdapTok 的 16 帧等 Token 质量和两种 stride 的测速通过。DC
 
 ## 174 帧质量
 
+下表记录原始基线与纯重构阶段的配对结果。当前正式结果采用 Base-Anchor 修复后的实测值。 [修复后 174 帧指标](refactoring_verdict.json)
+
 | 模式 | 指标 | 重构前 | 重构后 | 差值 |
 | --- | --- | ---: | ---: | ---: |
 | 均匀 103680 | Global PSNR (dB) | 28.183164 | 28.183164 | 0 |
@@ -102,3 +108,27 @@ Original AdapTok 的 16 帧等 Token 质量和两种 stride 的测速通过。DC
 5. 完成静态检查、独立 CPU wheel 推理、官方对照复验和资产保全，移除临时基线源码。原始捕获、PNG 和日志位于本机 `.build/sf-adaptok/refactoring-evidence/`。 [复现命令](../../docs/reproduction.md#冻结基线配对)
 
 Gate A–J 全部通过。 [机器可读裁决](refactoring_verdict.json)
+
+## Final Cleanup
+
+2026-12-02 冻结 `SF-AdapTok` 的本地与远端提交 `49c14a0079af65fda2eb6965edaa8e11fc083da9`。工作树干净，冻结提交的 Checks 已成功。清理验收 Gate A–F 均为 **PASS**。 [基线 Checks](https://github.com/whisperLiang/CP-AdapTok/actions/runs/46680920336)
+
+- README 改用修复后的 174 帧 Validation 指标。架构文档记录 H100 BF16 零漂移与布局修复，训练命令显式使用 `1800 / 700 / 120` 步并标注未知的历史参数。纯重构配对从固定提交重放，修复后的验收单独生成测量。 [复现命令](../../docs/reproduction.md)
+- 删除 `results/adaptok/benchmarks/checkpoint_manifest.json`。它与保留的清单有相同的 3450 字节、Git blob `00c4c4e5bd445ddf64739b9d63a136547a84a8b4`、SHA-256 `c5bc01994723a4647373fa778b403d4066eba5a9059cc93f7dc1859757629d27` 及 JSON 内容。性能摘要已有输入哈希、权重版本和 stride，独立新实验仍写各自的清单。 [保留的 checkpoint 清单](../adaptok/checkpoint_manifest.json)
+- 保留 Original AdapTok 两种 stride 的耗时与质量测量、逐视频指标、输入和权重身份。DCVC-UF 保留 LD、HT-S 各 10 组校准点、781 行率失真点及 ShakeNDry 公开对照源的版本记录。 [官方校准](../dcvc_uf/official_calibration.json)
+- 保留 `tests/refactor_evidence.py` 以捕获配对所需的严格加载、张量摘要、梯度和长流状态。共享小模型配置并复用 Validation 帧读取函数。新验证的梯度摘要与已归档结果一致，三个优化器调用由无更新替身验证。
+- AST 核验了 59 个第一方 Python 模块的导入和符号引用。Ruff、mypy、diff、Dryer、独立 wheel 安装推理、三个正式入口及历史命令的 `--help` 通过。无子模块的 CPU 测试通过 67 项，H100 上的 SF 回归通过 2 项，官方 AdapTok 回归通过 1 项。既有测试检出 5 个 AR 边界变异。
+- 生产源码、模型结构、配置、权重和子模块与冻结基线一致。17 项归档资产的 SHA-256 复核通过，Stage 1 和最终 checkpoint 均严格加载 828 个状态条目。沿用上一轮 Gate A–J 的完整配对证据。正式训练及临时模型优化器更新均为 `0`，Test 像素读取为 `0`。 [资产清单](asset_manifest.json)
+
+| 指标 | 清理前 | 清理后 | 变化 |
+| --- | ---: | ---: | ---: |
+| Git 跟踪条目（含 2 个子模块） | 100 | 100 | 0 |
+| 生产 Python 文件 | 42 | 42 | 0 |
+| 生产源码行（Python 和 Shell） | 5635 | 5635 | 0 |
+| 测试 Python 源码行 | 1317 | 1326 | +9 |
+| 实验结果文件 | 20 | 19 | −1 |
+| 实验结果字节 | 1533841 | 1535682 | +1841 |
+| 完全重复文件（多余副本） | 1 | 0 | −1 |
+| 核心直接依赖 | 2 | 2 | 0 |
+
+结果统计按 Git 跟踪文件计算，包含本报告和机器可读记录。Original AdapTok 从 9 文件、270527 字节变为 8 文件、267077 字节，唯一变化位于 `benchmarks/`（2→1 文件，122191→118741 字节）。DCVC-UF 为 3 文件、999105 字节。SF-AdapTok 为 8 文件，264209→269500 字节。 [本轮机器可读裁决](refactoring_verdict.json)

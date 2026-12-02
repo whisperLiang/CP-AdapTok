@@ -4,6 +4,7 @@ import random
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -13,6 +14,7 @@ from sf_adaptok.adversarial import LeCamEMA, PatchVideoDiscriminator
 from sf_adaptok.allocation import partition_windows_2d
 from sf_adaptok.losses import SFProgressiveLoss, calibrate_sf_scorer_step, sf_train_step
 from sf_adaptok.quantization import GainShapePolarBSQ
+from tests.sf_adaptok_helpers import tiny_sf_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,37 +25,6 @@ def limit_cpu_threads():
     torch.set_num_threads(min(threads, 4))
     yield
     torch.set_num_threads(threads)
-
-
-def _tiny_sf_config() -> SFAdapTokConfig:
-    # tile_pixels=64, patch_size=8 -> f8_window_size=8 (even -> shift=4 works cleanly!)
-    return SFAdapTokConfig(
-        pretrained_checkpoint=None,
-        tile_pixels=64,
-        patch_size=8,
-        temporal_patch_size=4,
-        vit_dim=64,
-        vit_depth=2,
-        vit_heads=4,
-        vq_dim=8,
-        codebook_size=128,
-        lora_rank=4,
-        lora_alpha=4.0,
-        unfreeze_top_vit_blocks=1,
-        width_f8=48,
-        width_f4=32,
-        width_f2=16,
-        seamless_heads=4,
-        pre_context_depth=2,
-        dec_fusion_depth=2,
-        stage_b_dim=48,
-        stage_b_depth=2,
-        stage_b_heads=4,
-        slice_tokens=4,
-        foundation_tokens_per_window=16,
-        tier_tokens_per_window=(4, 8, 16, 80, 144),
-        quant_anneal_steps=4,
-    )
 
 
 def _video(height: int = 128, width: int = 192, frames: int = 8) -> torch.Tensor:
@@ -71,7 +42,7 @@ def test_sf_production_1080p_geometry_and_exact_bpp():
 @torch.inference_mode()
 def test_sf_step0_zero_residual_exact_foundation_match():
     torch.manual_seed(7)
-    cfg = _tiny_sf_config()
+    cfg = tiny_sf_config()
     model = SFAdapTok(cfg, load_pretrained=False).eval()
     x = _video(128, 192, frames=4)
 
@@ -90,7 +61,7 @@ def test_sf_step0_zero_residual_exact_foundation_match():
 @torch.inference_mode()
 def test_sf_early_exit_exact_prefix_and_stage_b_skip():
     torch.manual_seed(11)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     x = _video(120, 180, frames=8)
     size = (120, 180)
     first = model.encode_block(x[:, :, :4], tier=0)
@@ -131,7 +102,7 @@ def test_sf_early_exit_exact_prefix_and_stage_b_skip():
 @torch.inference_mode()
 def test_sf_post_hoc_truncation_zero_drift_across_chunks():
     torch.manual_seed(19)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     x = _video(128, 192, frames=12)
     chunks = x.split(4, dim=2)
 
@@ -173,7 +144,7 @@ def test_sf_post_hoc_truncation_zero_drift_across_chunks():
 @torch.inference_mode()
 def test_sf_base_anchor_projector_uses_contiguous_base_slice():
     torch.manual_seed(21)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     x = _video(128, 192, frames=4)
     full = model.encode_block(x, tier=model.config.max_tier)
     base_only = model.truncate_encoded(full, tier=0)
@@ -202,7 +173,7 @@ def test_sf_base_anchor_projector_uses_contiguous_base_slice():
 @torch.inference_mode()
 def test_sf_base_anchor_zero_drift_cuda_bf16():
     torch.manual_seed(22)
-    cfg = _tiny_sf_config()
+    cfg = tiny_sf_config()
     model = SFAdapTok(cfg, load_pretrained=False).cuda().eval()
     chunks = _video(128, 192, frames=12).cuda().split(4, dim=2)
 
@@ -236,7 +207,7 @@ def test_sf_base_anchor_zero_drift_cuda_bf16():
 @torch.inference_mode()
 def test_sf_adaptive_allocation_and_ar_sep_roundtrip():
     torch.manual_seed(23)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     x = _video(128, 192, frames=4)
     size = (128, 192)
     budget = 108  # between min=24 and max=192, multiple of slice_tokens=4
@@ -254,7 +225,7 @@ def test_sf_adaptive_allocation_and_ar_sep_roundtrip():
 @torch.inference_mode()
 def test_sf_ar_rejects_missing_separator_and_incomplete_slice():
     torch.manual_seed(3)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     video = _video(64, 128, frames=4)
     encoded = model.encode_adaptive(video, total_tokens=16)
     ar = model.pack_ar_tokens(encoded)
@@ -268,7 +239,7 @@ def test_sf_ar_rejects_missing_separator_and_incomplete_slice():
 @torch.inference_mode()
 def test_sf_ar_accepts_full_windows_and_rejects_oversized_window():
     torch.manual_seed(4)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     size = (64, 128)
     video = _video(*size, frames=4)
     full = model.encode_adaptive(video, total_tokens=model.token_counts(size)[-1])
@@ -283,7 +254,7 @@ def test_sf_ar_accepts_full_windows_and_rejects_oversized_window():
 @torch.inference_mode()
 def test_sf_video_forward_uses_stream_schedule_and_crops_tail():
     torch.manual_seed(6)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False).eval()
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False).eval()
     video = _video(60, 125, frames=7)
     prefix = model.token_counts((60, 125))[2] + 3
     streamed = list(model.forward_stream(video.split(4, dim=2), tiers=[0, None], prefix_tokens=[None, prefix]))
@@ -296,7 +267,7 @@ def test_sf_video_forward_uses_stream_schedule_and_crops_tail():
 
 def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
     torch.manual_seed(29)
-    cfg = _tiny_sf_config()
+    cfg = tiny_sf_config()
     model = SFAdapTok(cfg, load_pretrained=False)
     model.foundation.configure_trainable_foundation()
     criterion = SFProgressiveLoss(lpips_weight=0.0)
@@ -306,8 +277,9 @@ def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
     trainable = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(trainable, lr=5e-4)
     d_opt = torch.optim.AdamW(disc.parameters(), lr=5e-4)
-    for optimizer in (opt, d_opt):
-        monkeypatch.setattr(optimizer, "step", lambda: None)
+    generator_step, discriminator_step = Mock(), Mock()
+    monkeypatch.setattr(opt, "step", generator_step)
+    monkeypatch.setattr(d_opt, "step", discriminator_step)
     clip = _video(128, 192, frames=8)
 
     res = sf_train_step(
@@ -324,6 +296,8 @@ def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
         diagnostics=True,
         bf16=False,
     )
+    generator_step.assert_called_once_with()
+    discriminator_step.assert_called_once_with()
     assert res.loss > 0.0 and res.grad_norm > 0.0 and res.d_loss > 0.0
     for weight in (model.decoder.to_haar.weight, model.stem.ctx_out.weight):
         assert weight.grad is not None and bool(weight.grad.abs().any())
@@ -336,8 +310,10 @@ def test_sf_train_step_gan_and_scorer_calibration(monkeypatch):
     model.scorer.requires_grad_(True)
     model.scorer.train()
     s_opt = torch.optim.AdamW(model.scorer.parameters(), lr=1e-3)
-    monkeypatch.setattr(s_opt, "step", lambda: None)
+    scorer_step = Mock()
+    monkeypatch.setattr(s_opt, "step", scorer_step)
     s_loss = calibrate_sf_scorer_step(model, s_opt, clip, spatial_lpips=None, bf16=False)
+    scorer_step.assert_called_once_with()
     assert 0.0 < s_loss < float("inf")
     assert all(p.grad is not None and bool(p.grad.isfinite().all()) for p in model.scorer.parameters())
 

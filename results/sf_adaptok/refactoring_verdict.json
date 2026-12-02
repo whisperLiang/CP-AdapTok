@@ -138,5 +138,57 @@
     "runtime.json",
     "baseline_verification.json",
     "refactoring_report.md"
-  ]
+  ],
+  "final_cleanup": {
+    "date": "2026-12-02",
+    "baseline_sha": "49c14a0079af65fda2eb6965edaa8e11fc083da9",
+    "baseline_checks": {
+      "status": "success",
+      "url": "https://github.com/whisperLiang/CP-AdapTok/actions/runs/46680920336"
+    },
+    "verdict": "PASS",
+    "gates": {
+      "A": "PASS",
+      "B": "PASS",
+      "C": "PASS",
+      "D": "PASS",
+      "E": "PASS",
+      "F": "PASS"
+    },
+    "deduplicated_file": {
+      "removed": "results/adaptok/benchmarks/checkpoint_manifest.json",
+      "retained": "results/adaptok/checkpoint_manifest.json",
+      "git_blob": "00c4c4e5bd445ddf64739b9d63a136547a84a8b4",
+      "sha256": "c5bc01994723a4647373fa778b403d4066eba5a9059cc93f7dc1859757629d27",
+      "bytes": 3450
+    },
+    "documentation": [
+      "Base-Anchor fix and measured 174-frame Validation quality",
+      "Recorded v5.2 training step counts and unknown historical options",
+      "Pinned reproduction of the pure refactor and separate post-fix evidence"
+    ],
+    "evidence_script": "Retained with a shared test configuration and Validation frame loader",
+    "production_code_changed": false,
+    "assets": {
+      "sha256_verified": 17,
+      "trained_checkpoints_strict_loaded": 2,
+      "submodules_unchanged": true,
+      "retained_measurements_unchanged": true
+    },
+    "software": {
+      "first_party_import_graph_modules": 59,
+      "ruff": "PASS",
+      "mypy": "PASS",
+      "diff_check": "PASS",
+      "wheel_install_inference": "PASS",
+      "cli_help": "PASS",
+      "pytest_no_upstream_cpu": 67,
+      "pytest_sf_gpu": 2,
+      "pytest_official_adaptok_gpu": 1,
+      "ar_mutations_detected": 5
+    },
+    "formal_training_optimizer_updates": 0,
+    "temporary_model_optimizer_updates": 0,
+    "test_pixel_reads": 0
+  }
 }

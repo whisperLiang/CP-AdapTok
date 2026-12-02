@@ -24,7 +24,10 @@ python -m baselines.adaptok.download_checkpoint --output "$(dirname "$FOUNDATION
 ## SF-AdapTok
 
 ```bash
-python -m scripts.train --config configs/sf_adaptok_1080p.yaml --output .build/sf-adaptok/train-replay
+python -m scripts.train \
+  --config configs/sf_adaptok_1080p.yaml \
+  --stage1-steps 1800 --stage2-steps 700 --scorer-steps 120 \
+  --output .build/sf-adaptok/train-replay
 python -m scripts.evaluate --checkpoint "$SF_PT" --output .build/sf-adaptok/validation
 python -m scripts.benchmark --checkpoint "$SF_PT" --mode both \
   --frames 16 128 --repeats 5 --warmup 2 --adaptive-budgets 4320 51840 86400 \
@@ -34,9 +37,11 @@ python -m tests.refactor_evidence --config configs/sf_adaptok_1080p.yaml \
   --output .build/sf-adaptok/contracts
 ```
 
-训练读取整个冻结 Train 池、采样连续帧，依次运行 Stage 1、Stage 2 和 scorer 校准。已保留的真实 v5.2 训练记录包含 1800 个 Stage 1 步、700 个 Stage 2 步和 120 个 scorer 步。当前入口保留冻结代码的默认参数。 [原始训练记录](../results/sf_adaptok/training.json)
+原始记录确认了模型配置、冻结 Train 池的 120 个连续片段和 10,209 帧，以及命令中的三段步数。原始完整命令缺失，逐位训练复现仍未验证。记录中 Stage 1 第 600 步的判别器损失为零，第 800 步已为正，具体 GAN 起始步与权重未知。 [原始训练记录](../results/sf_adaptok/training.json) · [资产清单](../results/sf_adaptok/asset_manifest.json)
 
-评估写出三段 16 帧的七档均匀重建、自适应重建、事后截断差值、代表帧 PNG 和完整 174 帧的满档指标。配对验证额外记录 174 帧的 69120 Token 自适应指标，以及 checkpoint 键、量化表示、包、AR 分隔符、尾部和训练梯度。码本大小为 8192，理论 Payload 为 `Token 数 × 13 bit`。独立 FPS、串行 FPS、每 Chunk 延迟与显存分开计量。
+命令对未确认的历史参数采用当前默认值。随机种子为 `42`，Stage 1 的基础 batch size 为 `3`（八帧批次为 `2`），Foundation 与新增模块的初始学习率分别为 `1e-4` 和 `9e-4`，Foundation 前 `400` 步学习率为零，GAN 权重为 `0.06` 并在第 `800` 步后开始按 `400` 步爬升。现有训练代码从连续片段中采样，Stage 1 使用 `384×512` 随机裁剪，Stage 2 交替使用 `512×768` 裁剪和 1080p 整帧，整帧池包括原生 1080p 及高分辨率下采样片段。CUDA 训练使用 BF16 autocast。 [训练入口实现](../scripts/train.py)
+
+评估写出三段 16 帧的七档均匀重建、自适应重建、事后截断差值、代表帧 PNG 和完整 174 帧的满档指标。验收脚本额外记录 174 帧的 69120 Token 自适应指标，以及严格加载、整数包、AR 分隔符、长流参考和零更新梯度。码本大小为 8192，理论 Payload 为 `Token 数 × 13 bit`。测速分别报告编解码 FPS、串行 FPS、每 Chunk 延迟与显存。
 
 ## 官方对照
 
@@ -71,6 +76,8 @@ python -m baselines.dcvc_uf.benchmark hts --weights checkpoints --frames 18 \
 
 上面的 HT-S 命令对一个 I 单元和三个 P 单元分别给出原生 QP，包含尾部补帧。静态评估调用微软官方评估脚本，按真实 SPS 与 I/P 字节统计率失真。 [官方校准原始数据](../results/dcvc_uf/official_calibration.json)
 
+归档的 Original AdapTok 性能摘要与质量结果共用同一份 checkpoint 身份清单。新运行仍在各自的输出目录写入 checkpoint 清单。Git 默认忽略本地实验输出，已跟踪的官方对照和 `results/sf_adaptok/` 的正式 JSON、Markdown 作为研究资产保留。 [性能摘要](../results/adaptok/benchmarks/summary.json) · [checkpoint 身份](../results/adaptok/checkpoint_manifest.json)
+
 ## 软件验收
 
 ```bash
@@ -85,27 +92,28 @@ python -m build --wheel
 
 ## 冻结基线配对
 
-从当前仓库根目录运行。先设置环境与资产变量，并选用同一支持 CUDA 的 Python 环境。冻结代码解包至临时目录。
+此流程复现纯重构阶段的逐元素等价性及当时的 Gate E 差异。先在仓库根目录设置上文的环境与资产变量，并初始化固定版本的 DCVC 子模块。使用同一 CUDA Python 环境，将 `22b847b` 解包到临时目录，并以 detached worktree 运行 `ab3ed7c`。原始基线早于验收脚本，通过临时转换纯重构提交中的 import 来重用同一套配对测量。
 
 ```bash
 export OMP_NUM_THREADS=4
 repo="$PWD"
 base=22b847b47605132f38e35f02b99d39c8eb25bc58
+refactor=ab3ed7c6bd96a70bfcf61ac00195ceb95a173f2c
 pair="$(mktemp -d)"
 mkdir -p "$pair/base/checkpoints"
 git archive "$base" | tar -x -C "$pair/base"
+git worktree add --detach "$pair/refactor" "$refactor"
 rmdir "$pair/base/third_party/DCVC"
 ln -s "$repo/third_party/DCVC" "$pair/base/third_party/DCVC"
 ln -s "$repo/checkpoints/original_adaptok_official" "$pair/base/checkpoints/original_adaptok_official"
 
-sed -e 's/from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState/from fast_hd import SFAdapTok, SFAdapTokConfig, WinStateCache as StreamState/' \
-    -e 's/from sf_adaptok.adversarial/from fast_hd.win_gan/' \
-    -e 's/from sf_adaptok.losses/from fast_hd.sf_losses/' \
-    -e 's/from sf_adaptok.quantization/from fast_hd.win_quantization/' \
-    tests/refactor_evidence.py > "$pair/base/tests/refactor_evidence.py"
-sed -e 's/from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState/from fast_hd import SFAdapTok, SFAdapTokConfig, WinStateCache as StreamState/' \
-    -e 's/from sf_adaptok.layers import BLOCK_FRAMES/from fast_hd.stem import BLOCK_FRAMES/' \
-    scripts/benchmark.py > "$pair/base/scripts/bench_pair.py"
+sed -E -e 's/^from sf_adaptok(\.[a-z_]+)? import /from fast_hd import /' \
+    -e '/^from fast_hd import /s/StreamState$/WinStateCache as StreamState/' \
+    "$pair/refactor/tests/refactor_evidence.py" > "$pair/base/tests/refactor_evidence.py"
+sed -e 's/^from sf_adaptok import /from fast_hd import /' \
+    -e '/^from fast_hd import /s/StreamState$/WinStateCache as StreamState/' \
+    -e 's/^from sf_adaptok\.layers import /from fast_hd.stem import /' \
+    "$pair/refactor/scripts/benchmark.py" > "$pair/base/scripts/bench_pair.py"
 
 (
   cd "$pair/base"
@@ -115,12 +123,19 @@ sed -e 's/from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState/from fa
   python -m scripts.bench_pair --checkpoint "$SF_PT" --adaptive-budgets 4320 51840 86400 \
     --output "$pair/before-runtime.json"
 )
-python -m tests.refactor_evidence --config configs/sf_adaptok_1080p.yaml \
-  --checkpoint "$SF_PT" --stage1 "$SF_S1" --foundation "$FOUNDATION" \
-  --output "$pair/after" --compare-to "$pair/before"
-python -m scripts.evaluate --checkpoint "$SF_PT" --output "$pair/after-eval"
-python -m scripts.benchmark --checkpoint "$SF_PT" --adaptive-budgets 4320 51840 86400 \
-  --output "$pair/after-runtime.json"
+(
+  cd "$pair/refactor"
+  unset CP_ADAPTOK_ROOT
+  python -m tests.refactor_evidence --config configs/sf_adaptok_1080p.yaml \
+    --checkpoint "$SF_PT" --stage1 "$SF_S1" --foundation "$FOUNDATION" \
+    --output "$pair/after" --compare-to "$pair/before"
+  python -m scripts.evaluate --checkpoint "$SF_PT" --output "$pair/after-eval"
+  python -m scripts.benchmark --checkpoint "$SF_PT" --adaptive-budgets 4320 51840 86400 \
+    --output "$pair/after-runtime.json"
+)
+git worktree remove "$pair/refactor"
 ```
 
-保持单卡 H100 独占并依序执行两组测速。每个时长和预算都使用两 Chunk 预热、五轮同步测量和固定随机种子。`after-comparison.json` 记录实际相等的整数张量与逐元素摘要数量。前后报告的 `scenes_16f` 和 `cohort_174f` 字段可以直接比较。
+保持单卡 H100 独占并依序执行两组测速。每组使用两 Chunk 预热、五轮同步测量和固定随机种子。`after-comparison.json` 记录精确匹配的整数张量和张量摘要数量。前后评估的 `scenes_16f` 与 `cohort_174f` 字段可直接比较。
+
+复核 Base-Anchor 修复时，从 `8b87f26d427ac32532a1b759045ab568c0fac572` 或当前分支运行上文的 SF-AdapTok 验收和评估命令。验收脚本独立写出修复后的结果，检查其 `uniform_prefixes` 和 `stream_drift` 中的参考差值。`--compare-to` 的逐元素比较用于原始基线与纯重构阶段。 [分阶段裁决](../results/sf_adaptok/refactoring_report.md#分阶段裁决)

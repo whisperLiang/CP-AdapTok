@@ -10,14 +10,14 @@ import torch
 from torch import Tensor, nn
 
 from common.artifacts import environment, write_json
-from common.inputs import inputs
+from common.inputs import clip_frames, inputs
 from common.integrity import sha256_file, tensor_digest
 from common.metrics import MetricSuite, psnr
 from sf_adaptok import SFAdapTok, SFAdapTokConfig, StreamState
 from sf_adaptok.adversarial import LeCamEMA, PatchVideoDiscriminator
 from sf_adaptok.losses import SFProgressiveLoss, calibrate_sf_scorer_step, sf_train_step
 from sf_adaptok.quantization import GainShapePolarBSQ
-from tests.test_sf_adaptok import _tiny_sf_config
+from tests.sf_adaptok_helpers import tiny_sf_config
 
 NATIVE = (1080, 1920)
 TIERS = (2160, 4320, 8640, 17280, 34560, 69120, 103680)
@@ -93,8 +93,7 @@ def _synthetic(size: tuple[int, int], frames: int, seed: int) -> Tensor:
 
 
 def _video(reader, clip) -> Tensor:
-    frames = (reader.read("validation", clip.video, i) for i in range(clip.start, clip.start + clip.length))
-    return torch.stack(tuple(frames)).permute(1, 0, 2, 3)[None].cuda().float().div_(255.0)
+    return torch.stack(clip_frames(reader, clip)).permute(1, 0, 2, 3)[None].cuda().float().div_(255.0)
 
 
 def _prefixes(model: SFAdapTok, trace: Trace, clip: Tensor) -> dict:
@@ -246,7 +245,7 @@ class _NoUpdateAdamW(torch.optim.AdamW):
 
 def _training(trace: Trace) -> dict:
     torch.manual_seed(29)
-    model = SFAdapTok(_tiny_sf_config(), load_pretrained=False)
+    model = SFAdapTok(tiny_sf_config(), load_pretrained=False)
     model.foundation.configure_trainable_foundation()
     discriminator = PatchVideoDiscriminator(base_ch=16, multiscale=True)
     clip = torch.rand(1, 3, 8, 128, 192)
