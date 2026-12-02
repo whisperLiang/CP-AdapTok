@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
+from pht_tok.config import checkpoint_filenames
 from pht_tok.integrity import tensor_digest
 from pht_tok.native.units import Unit, pad_indices
 from pht_tok.native.wire import BaseFrame, FrameInfo
@@ -85,9 +86,10 @@ class NativeNetworks:
     """The same model instances used by the official encode-then-decode loop."""
 
     def __init__(self, weights: Path, variant: str, skip_threshold: float):
-        self.intra = load_weights(DMCI(), weights / "cvpr2026_image.pth.tar", skip_threshold)
+        image_name, video_name = checkpoint_filenames(variant)
+        self.intra = load_weights(DMCI(), weights / image_name, skip_threshold)
         video = LD() if variant == 'ld' else HT(ModelStructure(variant))
-        self.video = load_weights(video, weights / f"cvpr2026_video_{variant}.pth.tar", skip_threshold)
+        self.video = load_weights(video, weights / video_name, skip_threshold)
 
     def encode(self, rgb: Tensor, unit: Unit, qp: int) -> BaseFrame:
         return self._encode(frame_input(rgb, unit), unit, qp)

@@ -107,3 +107,37 @@ def test_profiles_match_frozen_bundles_without_reading_research_manifest(monkeyp
                 "cvpr2026_image.pth.tar", f"cvpr2026_video_{backend}.pth.tar",
             )}
             assert profile_hashes(backend, profile) == expected
+
+
+def test_verified_api_reads_each_checkpoint_once_and_detects_changes(tmp_path, monkeypatch):
+    from hashlib import sha256
+
+    contents = {
+        "cvpr2026_image.pth.tar": b"test image checkpoint",
+        "cvpr2026_video_ld.pth.tar": b"test video checkpoint",
+    }
+    for name, data in contents.items():
+        (tmp_path / name).write_bytes(data)
+
+    expected = {name: sha256(data).hexdigest() for name, data in contents.items()}
+    monkeypatch.setattr("pht_tok.config.profile_hashes", lambda *_: expected)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "Stream", lambda **_: None)
+    opened = []
+    original_open = Path.open
+
+    def track_weights(path, *args, **kwargs):
+        if path.name in contents:
+            opened.append(path.name)
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track_weights)
+    codec = PHTTok("ld", tmp_path, profile="psnr")
+    assert codec.model_id == sha256(b"PHT2/LD/cbdae87a/0.15" + b"".join(contents.values())).digest()[:8]
+    assert opened == list(contents)
+    (tmp_path / "cvpr2026_video_ld.pth.tar").write_bytes(b"different video checkpoint")
+    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_video_ld"):
+        PHTTok("ld", tmp_path, profile="psnr")
+    (tmp_path / "cvpr2026_video_ld.pth.tar").unlink()
+    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_video_ld"):
+        PHTTok("ld", tmp_path, profile="psnr")

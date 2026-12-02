@@ -1,8 +1,6 @@
 """PHT one-pass encoder and independent incremental receiver."""
 
 from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -11,6 +9,7 @@ from torch import Tensor
 
 from pht_tok.bitstream import NO_REFERENCE, Chunk, ChunkHeader, CorruptStream, Mode, StreamReader
 from pht_tok.config import CodecConfig
+from pht_tok.config import model_identifier as model_identifier
 from pht_tok.entropy import NativeEntropy
 from pht_tok.native.adapter import NativeNetworks, decode_intra, encode_intra
 from pht_tok.native.wire import NativeNAL
@@ -84,16 +83,6 @@ class Layout:
     def zeros(self) -> Tensor:
         return torch.zeros(self.size, device=self.device, dtype=torch.float16)
 
-
-
-def model_identifier(weights: Path, skip: float, backend: str = "hts") -> bytes:
-    variant = b"PHT1/HTS" if backend == "hts" else b"PHT2/LD"
-    digest = sha256(variant + b"/cbdae87a/" + str(skip).encode())
-    for name in ("cvpr2026_image.pth.tar", f"cvpr2026_video_{backend}.pth.tar"):
-        with (weights / name).open("rb") as handle:
-            for part in iter(lambda: handle.read(2**20), b""):
-                digest.update(part)
-    return digest.digest()[:8]
 
 
 class Peer:

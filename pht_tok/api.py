@@ -8,9 +8,9 @@ import torch
 from torch import Tensor
 
 from pht_tok.bitstream import Chunk, Mode
-from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
+from pht_tok.codec import PHTDecoder, PHTEncoder
 from pht_tok.config import NATIVE_FRAMES as NATIVE_FRAMES
-from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD, CodecConfig, checkpoint_directory
+from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD, CodecConfig, resolve_checkpoint
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.adapter import centered_yuv as centered_yuv
 from third_party.DCVC.src.utils.transforms import ycbcr2rgb
@@ -37,10 +37,9 @@ class PHTTok:
         if placement.type != "cuda" or not torch.cuda.is_available():
             raise ValueError("the official inference backends require CUDA")
         self.backend = backend
-        self.weights = checkpoint_directory(Path(checkpoint), backend, profile)
-        self.stream = torch.cuda.Stream(device=placement)
         self.skip = SKIP_THRESHOLD
-        self.model_id = model_identifier(self.weights, self.skip, self.backend)
+        self.weights, self.model_id = resolve_checkpoint(Path(checkpoint), backend, profile, self.skip)
+        self.stream = torch.cuda.Stream(device=placement)
         self.tx: PHTEncoder | None = None
         self.rx: PHTDecoder | None = None
         self._next_frame = 0
