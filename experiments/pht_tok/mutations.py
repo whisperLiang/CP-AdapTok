@@ -34,8 +34,8 @@ class Mutation:
 MUTATIONS = (
     Mutation("wrong_default_reference_cut", "pht_tok/config.py", '("ld", 8): 5', '("ld", 8): 1',
              "test_api_inputs.py::test_profile_resolves_recommended_layers_and_reference"),
-    Mutation("repeat_frame", "pht_tok/official_adapter.py", "torch.cat((frames, padding))",
-             "torch.cat((frames[:1].expand_as(frames), padding))",
+    Mutation("repeat_frame", "pht_tok/native/adapter.py", "torch.cat((frames, tail))",
+             "torch.cat((frames[:1].expand_as(frames), tail))",
              "test_codec.py::test_assemble_preserves_input_order_and_pads_only_the_tail", True),
     Mutation("single_frame_rate_denominator", "baselines/dcvc_uf/evaluate.py",
              "bits / (height * width * frames)", "bits / (height * width)", RATE),
@@ -43,11 +43,11 @@ MUTATIONS = (
              '        self.commit_reference(self.snapshot_reference(intra=True))',
              '        self._warm_anchor = self.snapshot_reference(intra=True)\n'
              '        self.commit_reference(self._warm_anchor)', NATIVE, True),
-    Mutation("read_next_frame", "pht_tok/official_adapter.py", "    padding = frames[-1:]",
-             "    if len(frames) == CHUNK_FRAMES:\n"
+    Mutation("read_next_frame", "pht_tok/native/adapter.py", "    tail = frames[-1:]",
+             "    if coded == 8 and len(frames) == coded:\n"
              "        frames = frames.as_strided(frames.size(), frames.stride(),"
              " frames.storage_offset() + frames.stride(0))\n"
-             "    padding = frames[-1:]", CAUSAL, True),
+             "    tail = frames[-1:]", CAUSAL, True),
     Mutation("rewrite_prefix_header", "pht_tok/bitstream.py", "return self.data[:self.prefix_boundaries[count - 1]]",
              "return b'X' + self.data[1:self.prefix_boundaries[count - 1]]", WIRE),
     Mutation("need_hidden_full_stream", "pht_tok/codec.py", "            for payload in self.pending:",
