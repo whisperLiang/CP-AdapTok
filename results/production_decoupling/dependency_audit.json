@@ -1,0 +1,979 @@
+{
+  "after": {
+    "build_and_research_imports": {
+      "baselines.adaptok.artifacts": [],
+      "baselines.adaptok.benchmark": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.cli",
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.runner",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts"
+      ],
+      "baselines.adaptok.cli": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.equivalence",
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.runner",
+        "baselines.adaptok.video_reader",
+        "common.artifacts",
+        "common.data"
+      ],
+      "baselines.adaptok.download_checkpoint": [
+        "baselines.adaptok.model_adapter",
+        "pht_tok.integrity"
+      ],
+      "baselines.adaptok.equivalence": [
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader"
+      ],
+      "baselines.adaptok.metrics": [
+        "common.metrics",
+        "pht_tok.integrity"
+      ],
+      "baselines.adaptok.model_adapter": [
+        "pht_tok.integrity"
+      ],
+      "baselines.adaptok.profiling": [],
+      "baselines.adaptok.reconstruction": [
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.tiling"
+      ],
+      "baselines.adaptok.runner": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts"
+      ],
+      "baselines.adaptok.tiling": [],
+      "baselines.adaptok.video_reader": [
+        "common.data",
+        "pht_tok.media"
+      ],
+      "baselines.dcvc_uf.evaluate": [
+        "common.artifacts",
+        "common.inputs",
+        "pht_tok.config",
+        "pht_tok.native.wire"
+      ],
+      "benchmarks.__main__": [],
+      "common.artifacts": [
+        "pht_tok.artifacts"
+      ],
+      "common.data": [
+        "common.paths",
+        "pht_tok.integrity",
+        "pht_tok.media"
+      ],
+      "common.inputs": [
+        "common.data",
+        "common.paths",
+        "pht_tok.integrity",
+        "pht_tok.media"
+      ],
+      "common.metrics": [
+        "pht_tok.integrity",
+        "pht_tok.media"
+      ],
+      "common.paths": [],
+      "experiments": [],
+      "experiments.pht_tok.compare": [
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts",
+        "common.inputs",
+        "experiments.pht_tok.replay",
+        "pht_tok.bitstream",
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.evaluate": [
+        "common.artifacts",
+        "common.paths",
+        "experiments.pht_tok.replay",
+        "pht_tok.codec",
+        "pht_tok.config",
+        "pht_tok.integrity",
+        "pht_tok.native.adapter",
+        "pht_tok.native.wire",
+        "pht_tok.official_adapter"
+      ],
+      "experiments.pht_tok.figures": [
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.mutations": [],
+      "experiments.pht_tok.network": [
+        "common.artifacts",
+        "experiments.pht_tok.replay",
+        "pht_tok.config",
+        "pht_tok.streaming"
+      ],
+      "experiments.pht_tok.permutation": [
+        "pht_tok.config",
+        "pht_tok.native.adapter",
+        "pht_tok.native.units"
+      ],
+      "experiments.pht_tok.profile": [
+        "common.artifacts",
+        "common.inputs",
+        "common.paths",
+        "experiments.pht_tok.replay",
+        "pht_tok.config",
+        "pht_tok.timing"
+      ],
+      "experiments.pht_tok.replay": [
+        "common.inputs",
+        "common.metrics",
+        "pht_tok.bitstream",
+        "pht_tok.codec",
+        "pht_tok.config",
+        "pht_tok.media",
+        "pht_tok.native.adapter",
+        "pht_tok.native.units",
+        "pht_tok.native.wire"
+      ],
+      "experiments.pht_tok.train": [
+        "common.artifacts",
+        "common.data",
+        "common.inputs",
+        "experiments.pht_tok.permutation",
+        "pht_tok.config"
+      ]
+    },
+    "import_cycles": [],
+    "production_dynamic_import_calls": {},
+    "production_in_repo_imports": {
+      "pht_tok": [
+        "pht_tok.api",
+        "pht_tok.config"
+      ],
+      "pht_tok.__main__": [
+        "pht_tok.cli"
+      ],
+      "pht_tok.api": [
+        "pht_tok.bitstream",
+        "pht_tok.codec",
+        "pht_tok.config",
+        "pht_tok.native.adapter"
+      ],
+      "pht_tok.artifacts": [],
+      "pht_tok.bitstream": [],
+      "pht_tok.cli": [
+        "pht_tok.api",
+        "pht_tok.artifacts",
+        "pht_tok.config",
+        "pht_tok.media",
+        "pht_tok.native.adapter",
+        "pht_tok.native.units",
+        "pht_tok.native.wire",
+        "pht_tok.timing"
+      ],
+      "pht_tok.codec": [
+        "pht_tok.bitstream",
+        "pht_tok.config",
+        "pht_tok.entropy",
+        "pht_tok.native.adapter",
+        "pht_tok.native.wire",
+        "pht_tok.official_adapter"
+      ],
+      "pht_tok.config": [
+        "pht_tok.bitstream",
+        "pht_tok.integrity"
+      ],
+      "pht_tok.entropy": [],
+      "pht_tok.integrity": [],
+      "pht_tok.media": [],
+      "pht_tok.native": [],
+      "pht_tok.native.adapter": [
+        "pht_tok.config",
+        "pht_tok.integrity",
+        "pht_tok.native.units",
+        "pht_tok.native.wire"
+      ],
+      "pht_tok.native.units": [],
+      "pht_tok.native.wire": [],
+      "pht_tok.official_adapter": [
+        "pht_tok.bitstream",
+        "pht_tok.integrity",
+        "pht_tok.native.adapter"
+      ],
+      "pht_tok.streaming": [],
+      "pht_tok.timing": []
+    },
+    "production_research_import_edges": [],
+    "production_transitive_repository_modules": [
+      "pht_tok",
+      "pht_tok.__main__",
+      "pht_tok.api",
+      "pht_tok.artifacts",
+      "pht_tok.bitstream",
+      "pht_tok.cli",
+      "pht_tok.codec",
+      "pht_tok.config",
+      "pht_tok.entropy",
+      "pht_tok.integrity",
+      "pht_tok.media",
+      "pht_tok.native",
+      "pht_tok.native.adapter",
+      "pht_tok.native.units",
+      "pht_tok.native.wire",
+      "pht_tok.official_adapter",
+      "pht_tok.streaming",
+      "pht_tok.timing"
+    ],
+    "research_dynamic_import_calls": {
+      "benchmarks.__main__": [
+        "importlib.import_module(SUITES[options.suite])"
+      ],
+      "scripts.pht_tok_acceptance": [
+        "importlib.import_module(f'experiments.pht_tok.{training_module}')"
+      ]
+    }
+  },
+  "before": {
+    "build_and_research_imports": {
+      "baselines.adaptok.artifacts": [],
+      "baselines.adaptok.benchmark": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.cli",
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.runner",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts"
+      ],
+      "baselines.adaptok.cli": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.equivalence",
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.runner",
+        "baselines.adaptok.video_reader",
+        "common.artifacts",
+        "common.data"
+      ],
+      "baselines.adaptok.download_checkpoint": [
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.video_reader"
+      ],
+      "baselines.adaptok.equivalence": [
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader"
+      ],
+      "baselines.adaptok.metrics": [
+        "baselines.adaptok.video_reader",
+        "common.metrics"
+      ],
+      "baselines.adaptok.model_adapter": [
+        "common.integrity"
+      ],
+      "baselines.adaptok.profiling": [],
+      "baselines.adaptok.reconstruction": [
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.tiling"
+      ],
+      "baselines.adaptok.runner": [
+        "baselines.adaptok.artifacts",
+        "baselines.adaptok.metrics",
+        "baselines.adaptok.profiling",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts"
+      ],
+      "baselines.adaptok.tiling": [],
+      "baselines.adaptok.video_reader": [
+        "common.data",
+        "common.integrity",
+        "common.video"
+      ],
+      "baselines.dcvc_uf.evaluate": [
+        "common.artifacts",
+        "common.inputs"
+      ],
+      "baselines.dcvc_uf.frames": [],
+      "baselines.dcvc_uf.native": [
+        "baselines.dcvc_uf.frames",
+        "baselines.dcvc_uf.units",
+        "common.integrity"
+      ],
+      "baselines.dcvc_uf.official": [
+        "baselines.dcvc_uf.frames"
+      ],
+      "baselines.dcvc_uf.units": [],
+      "benchmarks.__main__": [],
+      "common.artifacts": [],
+      "common.data": [
+        "common.paths",
+        "common.video"
+      ],
+      "common.inputs": [
+        "common.data",
+        "common.paths",
+        "common.video"
+      ],
+      "common.integrity": [],
+      "common.metrics": [
+        "common.integrity",
+        "common.video"
+      ],
+      "common.paths": [],
+      "common.performance": [],
+      "common.video": [
+        "common.paths"
+      ],
+      "experiments": [],
+      "experiments.pht_tok.compare": [
+        "baselines.adaptok.model_adapter",
+        "baselines.adaptok.reconstruction",
+        "baselines.adaptok.tiling",
+        "baselines.adaptok.video_reader",
+        "common.artifacts",
+        "common.inputs",
+        "experiments.pht_tok.replay",
+        "pht_tok.bitstream",
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.evaluate": [
+        "baselines.dcvc_uf.native",
+        "baselines.dcvc_uf.official",
+        "common.artifacts",
+        "common.integrity",
+        "common.paths",
+        "experiments.pht_tok.replay",
+        "pht_tok.codec",
+        "pht_tok.config",
+        "pht_tok.official_adapter"
+      ],
+      "experiments.pht_tok.figures": [
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.mutations": [],
+      "experiments.pht_tok.network": [
+        "common.artifacts",
+        "experiments.pht_tok.replay",
+        "pht_tok.config",
+        "pht_tok.streaming"
+      ],
+      "experiments.pht_tok.permutation": [
+        "baselines.dcvc_uf.native",
+        "baselines.dcvc_uf.units"
+      ],
+      "experiments.pht_tok.profile": [
+        "common.artifacts",
+        "common.inputs",
+        "common.paths",
+        "common.performance",
+        "experiments.pht_tok.replay",
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.replay": [
+        "baselines.dcvc_uf.native",
+        "baselines.dcvc_uf.official",
+        "baselines.dcvc_uf.units",
+        "common.data",
+        "common.inputs",
+        "common.metrics",
+        "common.video",
+        "pht_tok.bitstream",
+        "pht_tok.codec",
+        "pht_tok.config"
+      ],
+      "experiments.pht_tok.train": [
+        "common.artifacts",
+        "common.data",
+        "common.inputs",
+        "experiments.pht_tok.permutation",
+        "pht_tok.config"
+      ]
+    },
+    "import_cycles": [],
+    "production_dynamic_import_calls": {},
+    "production_in_repo_imports": {
+      "pht_tok": [
+        "pht_tok.api",
+        "pht_tok.config"
+      ],
+      "pht_tok.__main__": [
+        "pht_tok.cli"
+      ],
+      "pht_tok.api": [
+        "baselines.dcvc_uf.native",
+        "pht_tok.bitstream",
+        "pht_tok.codec",
+        "pht_tok.config"
+      ],
+      "pht_tok.bitstream": [],
+      "pht_tok.cli": [
+        "baselines.dcvc_uf.native",
+        "baselines.dcvc_uf.official",
+        "baselines.dcvc_uf.units",
+        "common.artifacts",
+        "common.data",
+        "common.performance",
+        "common.video",
+        "pht_tok.api",
+        "pht_tok.config"
+      ],
+      "pht_tok.codec": [
+        "baselines.dcvc_uf.frames",
+        "baselines.dcvc_uf.native",
+        "baselines.dcvc_uf.official",
+        "pht_tok.bitstream",
+        "pht_tok.config",
+        "pht_tok.entropy",
+        "pht_tok.official_adapter"
+      ],
+      "pht_tok.config": [
+        "common.inputs",
+        "common.integrity",
+        "common.paths",
+        "pht_tok.bitstream"
+      ],
+      "pht_tok.entropy": [],
+      "pht_tok.official_adapter": [
+        "common.integrity",
+        "pht_tok.bitstream"
+      ],
+      "pht_tok.streaming": []
+    },
+    "production_research_import_edges": [
+      [
+        "common.data",
+        "common.paths"
+      ],
+      [
+        "common.data",
+        "common.video"
+      ],
+      [
+        "common.inputs",
+        "common.data"
+      ],
+      [
+        "common.inputs",
+        "common.paths"
+      ],
+      [
+        "common.inputs",
+        "common.video"
+      ],
+      [
+        "common.video",
+        "common.paths"
+      ],
+      [
+        "pht_tok.api",
+        "baselines.dcvc_uf.native"
+      ],
+      [
+        "pht_tok.cli",
+        "baselines.dcvc_uf.native"
+      ],
+      [
+        "pht_tok.cli",
+        "baselines.dcvc_uf.official"
+      ],
+      [
+        "pht_tok.cli",
+        "baselines.dcvc_uf.units"
+      ],
+      [
+        "pht_tok.cli",
+        "common.artifacts"
+      ],
+      [
+        "pht_tok.cli",
+        "common.data"
+      ],
+      [
+        "pht_tok.cli",
+        "common.performance"
+      ],
+      [
+        "pht_tok.cli",
+        "common.video"
+      ],
+      [
+        "pht_tok.codec",
+        "baselines.dcvc_uf.frames"
+      ],
+      [
+        "pht_tok.codec",
+        "baselines.dcvc_uf.native"
+      ],
+      [
+        "pht_tok.codec",
+        "baselines.dcvc_uf.official"
+      ],
+      [
+        "pht_tok.config",
+        "common.inputs"
+      ],
+      [
+        "pht_tok.config",
+        "common.integrity"
+      ],
+      [
+        "pht_tok.config",
+        "common.paths"
+      ],
+      [
+        "pht_tok.official_adapter",
+        "common.integrity"
+      ]
+    ],
+    "production_transitive_repository_modules": [
+      "baselines.dcvc_uf.frames",
+      "baselines.dcvc_uf.native",
+      "baselines.dcvc_uf.official",
+      "baselines.dcvc_uf.units",
+      "common.artifacts",
+      "common.data",
+      "common.inputs",
+      "common.integrity",
+      "common.paths",
+      "common.performance",
+      "common.video",
+      "pht_tok",
+      "pht_tok.__main__",
+      "pht_tok.api",
+      "pht_tok.bitstream",
+      "pht_tok.cli",
+      "pht_tok.codec",
+      "pht_tok.config",
+      "pht_tok.entropy",
+      "pht_tok.official_adapter",
+      "pht_tok.streaming"
+    ],
+    "research_dynamic_import_calls": {
+      "benchmarks.__main__": [
+        "importlib.import_module(SUITES[options.suite])"
+      ],
+      "scripts.pht_tok_acceptance": [
+        "importlib.import_module(f'experiments.pht_tok.{training_module}')"
+      ]
+    }
+  },
+  "compatibility_source_reexports": [
+    "pht_tok.api.centered_yuv",
+    "pht_tok.codec.model_identifier",
+    "common.artifacts.write_json (research callers)"
+  ],
+  "deployment_audit": {
+    "loaded_python_modules_with_origin": 1195,
+    "mapped_shared_libraries": 87,
+    "native_extension_paths": {
+      "MLCodec_extensions_cpp": ".venv/lib/python3.12/site-packages/MLCodec_extensions_cpp.cpython-312-x86_64-linux-gnu.so",
+      "inference_extensions_cuda": ".venv/lib/python3.12/site-packages/inference_extensions_cuda.cpython-312-x86_64-linux-gnu.so",
+      "pht_entropy_native": ".venv/lib/python3.12/site-packages/pht_entropy_native.cpython-312-x86_64-linux-gnu.so"
+    },
+    "open_attempts": 9438,
+    "profile_paths": [
+      ".venv/lib/python3.12/site-packages/pht_tok/profiles.json"
+    ],
+    "research_imports": [],
+    "research_path_hits": [],
+    "traces": [
+      "isolated-cli-hts-open.log",
+      "isolated-cli-ld-open.log",
+      "isolated-cli-native-open.log",
+      "isolated-open.log"
+    ],
+    "unique_open_paths": 2081,
+    "weight_paths": [
+      "weights/a3/cvpr2026_image.pth.tar",
+      "weights/a3/cvpr2026_video_hts.pth.tar",
+      "weights/a3/cvpr2026_video_ld.pth.tar",
+      "weights/a4/cvpr2026_image.pth.tar",
+      "weights/a4/cvpr2026_video_hts.pth.tar",
+      "weights/a4/cvpr2026_video_ld.pth.tar",
+      "weights/official/cvpr2026_image.pth.tar",
+      "weights/official/cvpr2026_video_hts.pth.tar"
+    ]
+  },
+  "filesystem_violation_chains_before": [
+    [
+      "pht_tok.config.profile_hashes",
+      "results/pht_tok/ordered/checkpoint_manifest.json"
+    ],
+    [
+      "pht_tok.cli.input_clip",
+      "common.data.require_unsealed_path",
+      "data/manifests/cpat_test.json"
+    ],
+    [
+      "pht_tok.config",
+      "common.inputs",
+      "configs/validation_cohort.json"
+    ],
+    [
+      "experiments/pht_tok/native/build.sh",
+      "configs/baselines/dcvc_uf.json"
+    ]
+  ],
+  "metrics": {
+    "after": {
+      "broken_symlinks": [],
+      "classes": 54,
+      "cleanup_report_files": 8,
+      "complexity_pht_and_experiment": {
+        "crap_over_10": 104,
+        "functions": 388,
+        "highest_crap": [
+          {
+            "cc": 30,
+            "crap": 930.0,
+            "name": "run_training",
+            "path": "experiments/pht_tok/train.py"
+          },
+          {
+            "cc": 21,
+            "crap": 462.0,
+            "name": "main",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 19,
+            "crap": 380.0,
+            "name": "rank_quadrant_channels",
+            "path": "experiments/pht_tok/permutation.py"
+          },
+          {
+            "cc": 17,
+            "crap": 306.0,
+            "name": "main",
+            "path": "experiments/pht_tok/figures.py"
+          },
+          {
+            "cc": 16,
+            "crap": 272.0,
+            "name": "calibration_comparison",
+            "path": "experiments/pht_tok/compare.py"
+          },
+          {
+            "cc": 16,
+            "crap": 249.43,
+            "name": "run_dynamic_network_suite",
+            "path": "experiments/pht_tok/network.py"
+          },
+          {
+            "cc": 15,
+            "crap": 240.0,
+            "name": "load_official_64pt_envelope",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 15,
+            "crap": 240.0,
+            "name": "configure_trainable_params",
+            "path": "experiments/pht_tok/train.py"
+          }
+        ],
+        "long_functions": [
+          {
+            "cc": 9,
+            "line": 325,
+            "lines": 92,
+            "name": "verify_engineering_gates",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 19,
+            "line": 84,
+            "lines": 116,
+            "name": "rank_quadrant_channels",
+            "path": "experiments/pht_tok/permutation.py"
+          },
+          {
+            "cc": 14,
+            "line": 208,
+            "lines": 190,
+            "name": "forward_ordered_unit",
+            "path": "experiments/pht_tok/train.py"
+          },
+          {
+            "cc": 30,
+            "line": 524,
+            "lines": 180,
+            "name": "run_training",
+            "path": "experiments/pht_tok/train.py"
+          }
+        ],
+        "max": 30,
+        "mean": 3.698453608247423,
+        "over_10": 15
+      },
+      "config_files": 8,
+      "coverage": {
+        "covered_branches": 246,
+        "covered_lines": 1498,
+        "excluded_lines": 0,
+        "missing_branches": 494,
+        "missing_lines": 1445,
+        "num_branches": 740,
+        "num_partial_branches": 60,
+        "num_statements": 2943,
+        "percent_branches_covered": 33.24324324324324,
+        "percent_branches_covered_display": "33",
+        "percent_covered": 47.35270160195493,
+        "percent_covered_display": "47",
+        "percent_statements_covered": 50.9004417261298,
+        "percent_statements_covered_display": "51"
+      },
+      "cuda_patch_added_lines": 545,
+      "cycle_paths_in_absolute_imports": [],
+      "duplicate_pht_and_experiment_tokens": {
+        "duplicated_tokens": 452,
+        "files_with_duplicates": 7,
+        "percentage": 0.9819042860556557,
+        "tokens": 46033,
+        "window_tokens": 40
+      },
+      "empty_files": [
+        "tests/__init__.py"
+      ],
+      "experiment_and_production_modules_with_no_absolute_inbound_import": [
+        "experiments.pht_tok.compare",
+        "experiments.pht_tok.figures",
+        "experiments.pht_tok.mutations",
+        "experiments.pht_tok.train",
+        "pht_tok.__main__",
+        "pht_tok.native"
+      ],
+      "experiment_python_modules": 9,
+      "functions": 504,
+      "json_yaml_valid": true,
+      "native_cpp_cuda_lines": 566,
+      "published_result_files": 62,
+      "python_forward_import_edges": 158,
+      "python_modules": 73,
+      "python_physical_lines": {
+        "baselines": 1281,
+        "common": 452,
+        "experiments": 2923,
+        "other": 639,
+        "pht_tok": 1681,
+        "tests": 1412
+      },
+      "result_bytes": 7385130,
+      "result_files": 70,
+      "tracked_files": 182
+    },
+    "before": {
+      "broken_symlinks": [],
+      "classes": 53,
+      "cleanup_report_files": 8,
+      "complexity_pht_and_experiment": {
+        "crap_over_10": 98,
+        "functions": 326,
+        "highest_crap": [
+          {
+            "cc": 30,
+            "crap": 930.0,
+            "name": "run_training",
+            "path": "experiments/pht_tok/train.py"
+          },
+          {
+            "cc": 28,
+            "crap": 812.0,
+            "name": "evaluate_progressive_method",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 25,
+            "crap": 606.41,
+            "name": "run_dynamic_network_suite",
+            "path": "experiments/pht_tok/network.py"
+          },
+          {
+            "cc": 21,
+            "crap": 462.0,
+            "name": "main",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 20,
+            "crap": 420.0,
+            "name": "main",
+            "path": "experiments/pht_tok/figures.py"
+          },
+          {
+            "cc": 19,
+            "crap": 366.79,
+            "name": "rank_quadrant_channels",
+            "path": "experiments/pht_tok/permutation.py"
+          },
+          {
+            "cc": 16,
+            "crap": 272.0,
+            "name": "calibration_comparison",
+            "path": "experiments/pht_tok/compare.py"
+          },
+          {
+            "cc": 15,
+            "crap": 240.0,
+            "name": "load_official_64pt_envelope",
+            "path": "experiments/pht_tok/evaluate.py"
+          }
+        ],
+        "long_functions": [
+          {
+            "cc": 28,
+            "line": 178,
+            "lines": 95,
+            "name": "evaluate_progressive_method",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 9,
+            "line": 331,
+            "lines": 92,
+            "name": "verify_engineering_gates",
+            "path": "experiments/pht_tok/evaluate.py"
+          },
+          {
+            "cc": 19,
+            "line": 83,
+            "lines": 116,
+            "name": "rank_quadrant_channels",
+            "path": "experiments/pht_tok/permutation.py"
+          },
+          {
+            "cc": 14,
+            "line": 203,
+            "lines": 190,
+            "name": "forward_ordered_unit",
+            "path": "experiments/pht_tok/train.py"
+          },
+          {
+            "cc": 30,
+            "line": 519,
+            "lines": 177,
+            "name": "run_training",
+            "path": "experiments/pht_tok/train.py"
+          }
+        ],
+        "max": 30,
+        "mean": 3.9846625766871164,
+        "over_10": 16
+      },
+      "config_files": 8,
+      "coverage": {
+        "covered_branches": 231,
+        "covered_lines": 1428,
+        "excluded_lines": 0,
+        "missing_branches": 499,
+        "missing_lines": 1448,
+        "num_branches": 730,
+        "num_partial_branches": 59,
+        "num_statements": 2876,
+        "percent_branches_covered": 31.643835616438356,
+        "percent_branches_covered_display": "32",
+        "percent_covered": 46.006655574043265,
+        "percent_covered_display": "46",
+        "percent_statements_covered": 49.65229485396384,
+        "percent_statements_covered_display": "50"
+      },
+      "cuda_patch_added_lines": 545,
+      "cycle_paths_in_absolute_imports": [],
+      "duplicate_pht_and_experiment_tokens": {
+        "duplicated_tokens": 342,
+        "files_with_duplicates": 5,
+        "percentage": 0.8084150809596974,
+        "tokens": 42305,
+        "window_tokens": 40
+      },
+      "empty_files": [
+        "tests/__init__.py"
+      ],
+      "experiment_and_production_modules_with_no_absolute_inbound_import": [
+        "experiments.pht_tok.compare",
+        "experiments.pht_tok.figures",
+        "experiments.pht_tok.mutations",
+        "experiments.pht_tok.train",
+        "pht_tok.__main__"
+      ],
+      "experiment_python_modules": 9,
+      "functions": 462,
+      "json_yaml_valid": true,
+      "native_cpp_cuda_lines": 566,
+      "published_result_files": 62,
+      "python_forward_import_edges": 152,
+      "python_modules": 71,
+      "python_physical_lines": {
+        "baselines": 1496,
+        "common": 555,
+        "experiments": 2916,
+        "other": 388,
+        "pht_tok": 1271,
+        "tests": 1324
+      },
+      "result_bytes": 7385130,
+      "result_files": 70,
+      "tracked_files": 177
+    },
+    "count_scope": "Tracked files at the audited implementation, before adding six release reports.",
+    "methodology": {
+      "complexity": "Radon cyclomatic complexity and CC + CC\u00b2 \u00d7 (1 \u2212 line coverage)\u00b3 for PHT-Tok and experiments",
+      "duplicate_tokens": "Tokens covered by exact repeated 40-token windows with disjoint occurrences",
+      "native_lines": "Tracked C++/CUDA source. Added CUDA patch lines are reported separately.",
+      "no_inbound_import": "Diagnostic absolute-import count. CLI modules and dynamically imported modules can have zero incoming static edges.",
+      "python_lines": "Physical lines of tracked Python files by top-level directory",
+      "result_bytes": "Logical size of published evidence. Excludes the eight self-referential cleanup reports.",
+      "test_scope": "CPU pytest, measured against production, baselines, common and experiments",
+      "tracked_file_count": "Git index contents, including pinned submodules as a single gitlink each"
+    }
+  },
+  "production_build_after": {
+    "entry": "native/build.sh",
+    "inputs": [
+      "native/dependencies.json",
+      "native/build_entropy.sh",
+      "native/entropy.cpp",
+      "native/patches",
+      "pinned third_party/DCVC and CUTLASS",
+      "CUDA/PyTorch compiler and headers"
+    ],
+    "research_dependencies": []
+  },
+  "runtime_dependencies_after": {
+    "cli_optional": [
+      "opencv-python-headless"
+    ],
+    "external": [
+      "pinned DCVC Python runtime",
+      "C++/CUDA extensions",
+      "model checkpoints"
+    ],
+    "python": [
+      "torch",
+      "numpy",
+      "scipy"
+    ]
+  },
+  "wheel": {
+    "file_count": 39,
+    "package_roots": [
+      "cp_adaptok-0.2.0.dist-info",
+      "pht_tok",
+      "third_party"
+    ],
+    "profile_installed": true,
+    "research_paths": [],
+    "uncompressed_bytes": 178511,
+    "wheel_bytes": 58206
+  }
+}
