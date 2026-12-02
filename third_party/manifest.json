@@ -9,8 +9,8 @@
   {
     "name": "DCVC",
     "url": "https://github.com/microsoft/DCVC",
-    "commit": "cbdae87a5445114cdc7f48816da63ea80bdeac40",
     "license": "MIT",
-    "license_file": "third_party/DCVC/LICENSE.txt"
+    "license_file": "third_party/DCVC/LICENSE.txt",
+    "dependency_pin": "native/dependencies.json#dcvc.commit"
   }
 ]

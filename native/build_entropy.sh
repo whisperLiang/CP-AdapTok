@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 variant="${1:-cpu}"
 case "$variant" in
@@ -14,4 +14,4 @@ headers="$("$python_bin" -c 'from sysconfig import get_path; print(get_path("inc
 suffix="$("$python_bin" -c 'from sysconfig import get_config_var; print(get_config_var("EXT_SUFFIX"))')"
 mkdir -p "$site"
 "${CXX:-c++}" -std=c++17 -O3 -fopenmp -pthread -fPIC -shared -I"$torch_dir/include" -I"$headers" \
-  experiments/pht_tok/native/entropy.cpp -o "$site/pht_entropy_native$suffix"
+  native/entropy.cpp -o "$site/pht_entropy_native$suffix"

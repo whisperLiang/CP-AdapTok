@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 variant="${1:-dual}"
 case "$variant" in
@@ -15,14 +15,14 @@ python_bin="${PYTHON_BIN:-python}"
 export PYTHON_BIN="$python_bin"
 export PHT_BUILD_ROOT="$(realpath -m "${PHT_BUILD_ROOT:-$PWD/.build/pht-tok}")"
 build="$PHT_BUILD_ROOT/$variant"
-native="$PWD/experiments/pht_tok/native"
+native="$PWD/native"
 source_dir="$PWD/third_party/DCVC/src"
 
 read -r dcvc_pin cutlass_pin < <("$python_bin" -c '
 import json
-with open("configs/baselines/dcvc_uf.json") as handle:
+with open("native/dependencies.json", encoding="utf-8") as handle:
     settings = json.load(handle)
-print(settings["commit"], settings["cutlass_commit"])
+print(settings["dcvc"]["commit"], settings["cutlass"]["commit"])
 ')
 if [[ "$(git -C "$source_dir" rev-parse HEAD)" != "$dcvc_pin" ]] ||
    [[ -n "$(git -C "$source_dir" status --porcelain --untracked-files=no)" ]]; then
@@ -63,7 +63,7 @@ ln -sfn "$cutlass" "$build/third_party/cutlass"
 cp -a "$source_dir/layers/extensions/inference/." "$proxy/"
 if [[ "$variant" == dual ]]; then
     for name in native_state_audit hts_adapter ld_adapter; do
-        patch --batch --directory="$proxy" -p1 --fuzz=0 < "$native/$name.patch"
+        patch --batch --directory="$proxy" -p1 --fuzz=0 < "$native/patches/$name.patch"
     done
 fi
 (cd "$proxy" && "$python_bin" setup.py build_ext --build-lib "$build/site")

@@ -21,7 +21,7 @@ jobs:
           python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e '.[dev]' pybind11==3.1.0
       - name: Build CPU entropy extensions
-        run: bash experiments/pht_tok/native/build.sh cpu
+        run: bash native/build.sh cpu
       - name: Check the retained implementations
         env:
           PYTHONPATH: .build/pht-tok/cpu/site:.
