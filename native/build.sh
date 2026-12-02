@@ -30,10 +30,15 @@ if [[ "$(git -C "$source_dir" rev-parse HEAD)" != "$dcvc_pin" ]] ||
     exit 1
 fi
 
-mkdir -p "$build"/{src/cpp,site}
+mkdir -p "$build/site"
 exec 9>"$build/.build.lock"
 flock 9
+rm -rf "$build/src/cpp"
+mkdir -p "$build/src/cpp"
 cp -a "$source_dir/cpp/." "$build/src/cpp/"
+if [[ "$variant" != official ]]; then
+    patch --batch --directory="$build/src/cpp" -p1 --fuzz=0 < "$native/patches/rans_bounds.patch"
+fi
 (cd "$build/src/cpp" && "$python_bin" setup.py build_ext --build-lib "$build/site")
 if [[ "$variant" != official ]]; then
     bash "$native/build_entropy.sh" "$variant"
@@ -58,12 +63,31 @@ fi
 export MAX_JOBS="${MAX_JOBS:-6}"
 
 proxy="$build/src/layers/extensions/inference"
+rm -rf "$proxy"
 mkdir -p "$proxy" "$build/third_party"
 ln -sfn "$cutlass" "$build/third_party/cutlass"
 cp -a "$source_dir/layers/extensions/inference/." "$proxy/"
 if [[ "$variant" == dual ]]; then
-    for name in native_state_audit hts_adapter ld_adapter; do
+    for name in native_state_audit hts_adapter ld_adapter inference_setup; do
         patch --batch --directory="$proxy" -p1 --fuzz=0 < "$native/patches/$name.patch"
     done
+    cp -a "$native/drec/." "$proxy/"
+    "$python_bin" - "$proxy/bind.cpp" <<'PY'
+import sys
+from pathlib import Path
+
+bind_cpp = Path(sys.argv[1])
+text = bind_cpp.read_text(encoding="utf-8")
+if "drec_dmci_proxy.h" not in text:
+    text = (
+        '#include "drec_dmci_proxy.h"\n'
+        '#include "drec_dmc_ld_proxy.h"\n'
+        '#include "drec_dmc_hts_proxy.h"\n'
+        + text
+    )
+    pos = text.rfind("}")
+    text = text[:pos] + '\n#include "drec_bind.inc"\n' + text[pos:]
+    bind_cpp.write_text(text, encoding="utf-8")
+PY
 fi
 (cd "$proxy" && "$python_bin" setup.py build_ext --build-lib "$build/site")

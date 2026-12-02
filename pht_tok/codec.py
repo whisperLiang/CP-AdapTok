@@ -132,6 +132,7 @@ class PHTEncoder(Peer):
             raise MissingReference("send a complete I-frame first")
         if mode is None:
             mode = CodecConfig(self.backend).mode
+            assert mode is not None
         if frames.shape[-2:] != (self.key.height, self.key.width) or mode.is_intra or mode.backend != self.backend:
             raise ValueError("a progressive chunk must match its reference dimensions")
         header = ChunkHeader(self.model_id, chunk_id, self.key.chunk_id, self.key.version,

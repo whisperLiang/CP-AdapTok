@@ -23,12 +23,12 @@ include-package-data = false
 
 [tool.setuptools.packages.find]
 include = [
-    "pht_tok", "pht_tok.native",
+    "pht_tok", "pht_tok.native", "pht_tok.drec",
     "third_party.DCVC.src.models", "third_party.DCVC.src.layers", "third_party.DCVC.src.utils",
 ]
 
 [tool.setuptools.package-data]
-pht_tok = ["profiles.json"]
+pht_tok = ["profiles.json", "drec_spec_v1.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

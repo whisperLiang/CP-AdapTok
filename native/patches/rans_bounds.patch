@@ -1,0 +1,138 @@
+diff -ruN a/py_rans/rans.cpp b/py_rans/rans.cpp
+--- a/py_rans/rans.cpp	2026-11-15 12:42:14.354452817 +0800
++++ b/py_rans/rans.cpp	2026-12-02 20:01:21.560130611 +0800
+@@ -26,12 +26,13 @@
+     #define FORCE_INLINE inline
+ #endif
+ 
+-FORCE_INLINE void RansDecAdvance(RansState& r, const uint8_t*& ptr, uint32_t start, uint32_t freq)
++FORCE_INLINE void RansDecAdvanceBounded(RansState& r, const uint8_t*& ptr, const uint8_t* end, uint32_t start, uint32_t freq)
+ {
+     r = freq * (r >> SCALE_BITS) + (r & DEC_MASK) - start;
+-
+-    // renormalize
+     while (r < RANS_BYTE_L) {
++        if (ptr >= end) {
++            throw std::runtime_error("truncated native rANS stream");
++        }
+         r = (r << 8) | *ptr++;
+     }
+ }
+@@ -41,26 +42,31 @@
+     return r & DEC_MASK;
+ }
+ 
+-FORCE_INLINE uint32_t RansDecGetBits(RansState& r, const uint8_t*& ptr)
++FORCE_INLINE uint32_t RansDecGetBits(RansState& r, const uint8_t*& ptr, const uint8_t* end)
+ {
+     uint32_t val = r & ((1u << BYPASS_PRECISION) - 1);
+-
+-    // renormalize
+     r = r >> BYPASS_PRECISION;
+     if (r < RANS_BYTE_L) {
++        if (ptr >= end) {
++            throw std::runtime_error("truncated native rANS bypass bits");
++        }
+         r = (r << 8) | *ptr++;
+-        assert(r >= RANS_BYTE_L);
+     }
+-
+     return val;
+ }
+ 
+-FORCE_INLINE void RansDecInit(RansState& r, const uint8_t*& ptr)
++FORCE_INLINE void RansDecInit(RansState& r, const uint8_t*& ptr, const uint8_t* end)
+ {
+-    r = (*ptr++) << 0;
+-    r |= (*ptr++) << 8;
+-    r |= (*ptr++) << 16;
+-    r |= (*ptr++) << 24;
++    if (end - ptr < 4) {
++        throw std::runtime_error("truncated native rANS header");
++    }
++    r = static_cast<uint32_t>(*ptr++) << 0;
++    r |= static_cast<uint32_t>(*ptr++) << 8;
++    r |= static_cast<uint32_t>(*ptr++) << 16;
++    r |= static_cast<uint32_t>(*ptr++) << 24;
++    if (r < RANS_BYTE_L) {
++        throw std::runtime_error("invalid native rANS initial state");
++    }
+ }
+ 
+ FORCE_INLINE void RansEncFlush(const RansState& r, uint8_t*& ptr)
+@@ -105,7 +111,7 @@
+     r = (r << BYPASS_PRECISION) | val;
+ }
+ 
+-FORCE_INLINE int8_t decode_one_symbol(const uint8_t*& ptr8, RansState& rans, const int32_t* cdf,
++FORCE_INLINE int8_t decode_one_symbol(const uint8_t*& ptr8, const uint8_t* end, RansState& rans, const int32_t* cdf,
+                                       const int8_t max_value)
+ {
+     const int32_t cum_freq = RansDecGet(rans);
+@@ -116,23 +122,23 @@
+     }
+     s--;
+ 
+-    RansDecAdvance(rans, ptr8, cdf[s], cdf[s + 1] - cdf[s]);
++    RansDecAdvanceBounded(rans, ptr8, end, cdf[s], cdf[s + 1] - cdf[s]);
+ 
+     int32_t value = static_cast<int32_t>(s);
+ 
+     if (value == max_value) {
+         // Bypass decoding mode
+-        int32_t val = RansDecGetBits(rans, ptr8);
++        int32_t val = RansDecGetBits(rans, ptr8, end);
+         int32_t n_bypass = val;
+ 
+         while (val == MAX_BYPASS_VAL) {
+-            val = RansDecGetBits(rans, ptr8);
++            val = RansDecGetBits(rans, ptr8, end);
+             n_bypass += val;
+         }
+ 
+         int32_t raw_val = 0;
+         for (int j = 0; j < n_bypass; ++j) {
+-            val = RansDecGetBits(rans, ptr8);
++            val = RansDecGetBits(rans, ptr8, end);
+             raw_val |= val << (j * BYPASS_PRECISION);
+         }
+         value = raw_val + max_value;
+@@ -424,7 +430,7 @@
+     for (int i = 0; i < symbol_size; ++i) {
+         const int32_t cdf_idx = indexes_ptr[i + symbol_offset];
+         decoded_ptr[i + symbol_offset] =
+-            decode_one_symbol(m_ptr8, m_rans, cdfs[cdf_idx].data(), max_value_ptr[cdf_idx]);
++            decode_one_symbol(m_ptr8, m_ptr_end, m_rans, cdfs[cdf_idx].data(), max_value_ptr[cdf_idx]);
+     }
+ }
+ 
+@@ -458,7 +464,7 @@
+     for (int i = 0; i < symbol_size; ++i) {
+         const int32_t cdf_idx = ((i + symbol_offset) % ch) + cdf_offset;
+         decoded_ptr[i + symbol_offset] =
+-            decode_one_symbol(m_ptr8, m_rans, cdfs[cdf_idx].data(), max_value_ptr[cdf_idx]);
++            decode_one_symbol(m_ptr8, m_ptr_end, m_rans, cdfs[cdf_idx].data(), max_value_ptr[cdf_idx]);
+     }
+ }
+ 
+@@ -474,7 +480,8 @@
+ {
+     m_stream = encoded;
+     m_ptr8 = m_stream->data();
+-    RansDecInit(m_rans, m_ptr8);
++    m_ptr_end = m_stream->data() + m_stream->size();
++    RansDecInit(m_rans, m_ptr8, m_ptr_end);
+ }
+ 
+ bool RansDecoderLib::wait_for_decoding_finish()
+diff -ruN a/py_rans/rans.h b/py_rans/rans.h
+--- a/py_rans/rans.h	2026-11-15 12:42:14.354452817 +0800
++++ b/py_rans/rans.h	2026-12-02 20:01:21.560130611 +0800
+@@ -117,6 +117,7 @@
+ private:
+     RansState m_rans;
+     const uint8_t* m_ptr8{ nullptr };
++    const uint8_t* m_ptr_end{ nullptr };
+     std::shared_ptr<std::vector<uint8_t>> m_stream;
+ 
+     std::vector<std::shared_ptr<std::vector<std::vector<int32_t>>>> m_cdfs;

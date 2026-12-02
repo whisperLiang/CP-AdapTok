@@ -1,0 +1,34 @@
+diff -ruN a/setup.py b/setup.py
+--- a/setup.py	2026-11-15 12:42:14.359452783 +0800
++++ b/setup.py	2026-12-02 20:01:21.565130196 +0800
+@@ -4,7 +4,6 @@
+ import os
+ import glob
+ import sys
+-import psutil
+ import torch
+ 
+ from setuptools import setup
+@@ -35,8 +34,7 @@
+ else:
+     nvcc_split_compile = 4
+ nvcc_flags = [f'-DCURRENT_DEVICE_SM={sm}', '-O3', '--use_fast_math',
+-              '--extra-device-vectorization', arch_str, '-Wno-deprecated-declarations',
+-              f'--split-compile={nvcc_split_compile}']
++              '--extra-device-vectorization', arch_str, '-Wno-deprecated-declarations', '-allow-unsupported-compiler', '-Xcompiler', '-O2']
+ if sm == 90:
+     nvcc_flags.append('-DCUTLASS_ENABLE_GDC_FOR_SM90=1')
+ elif sm == 100:
+@@ -50,12 +48,6 @@
+ py_rans_path = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                             '../../../cpp/py_rans')
+ 
+-mem = psutil.virtual_memory()
+-mem_gb = mem.available / 1024**3
+-if mem_gb < 32:
+-    os.environ['MAX_JOBS'] = '8'
+-elif mem_gb < 64:
+-    os.environ['MAX_JOBS'] = '16'
+ 
+ setup(
+     name='inference_extensions_cuda',

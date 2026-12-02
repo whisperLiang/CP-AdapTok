@@ -41,8 +41,8 @@ python -m pht_tok --backend ld --profile psnr --layers 8 --reference-layers 5 \
 ~~~python
 from pht_tok import PHTTok
 
-sender = PHTTok(backend="hts", profile="psnr", checkpoint="/path/to/a3")
-receiver = PHTTok(backend="hts", profile="psnr", checkpoint="/path/to/a3")
+sender = PHTTok(backend="hts", mode="progressive", precision="drec", profile="psnr", layers=16, reference_layers=8, checkpoint="/path/to/a3")
+receiver = PHTTok(backend="hts", mode="progressive", precision="drec", profile="psnr", layers=16, reference_layers=8, checkpoint="/path/to/a3")
 
 receiver.decode(sender.encode(rgb[:1], qp=32).data)
 chunk = sender.encode(rgb[1:9], qp=32)
@@ -51,7 +51,7 @@ preview = receiver.decode(chunk.data[:end])
 full = receiver.decode(chunk.data[end:], new_unit=False, offset=end)
 ~~~
 
-`rgb` has shape `T,3,H,W`. Use `uint8` or floating point RGB in [0, 1]. Native DCVC-UF CLI control uses `--mode native` with official weights.
+`rgb` has shape `T,3,H,W`. Use `uint8` or floating point RGB in [0, 1]. `mode` selects `"progressive"` (PHT2) or `"native"` (DCVC-UF NAL); `precision` selects `"fp16"` or deterministic cross-GPU `"drec"` (INT16 fixed-point reference & entropy core). Native DCVC-UF CLI control uses `--mode native` with `--profile official` (or `psnr`/`perceptual` for matched controls).
 
 ## Research
 
