@@ -12,6 +12,7 @@ from io import BytesIO
 from pathlib import Path
 
 from common.artifacts import write_json
+from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES, QP_RANGE, RESET_INTERVAL, SKIP_THRESHOLD
 from pht_tok.native.wire import read_access_unit
 from third_party.DCVC.src.utils.stream_helper import (
     NalType,
@@ -21,8 +22,7 @@ from third_party.DCVC.src.utils.stream_helper import (
 
 ROOT = Path(__file__).resolve().parents[2]
 DCVC = ROOT / "third_party/DCVC"
-QPS = (0, 16, 32, 48, 63)
-DELAYS = {"ld": 1, "hts": 8}
+QPS = (0, *EVALUATION_QPS)
 
 
 def account_stream(raw: bytes, frames: int, fps: float, delay: int) -> dict:
@@ -112,8 +112,8 @@ def run(work: Path, weights: Path, sources: dict, models: list[str], repeat: boo
                    "--model_path_p", str(weights / f"cvpr2026_video_{model}.pth.tar"),
                    "--model_structure", model, "--rate_num", str(len(qp_flags)), "--qp_i", *qp_flags, "--qp_p", *qp_flags,
                    "--test_config", str(config_path), "--output_path", str(output),
-                   "--cuda_idx", "0", "-w", "1", "--skip_thres", "0.15", "--force_intra", "0",
-                   "--reset_interval", "128", "--verbose", "2", "--verbose_json", "1", "--calc_ssim", "0",
+                   "--cuda_idx", "0", "-w", "1", "--skip_thres", str(SKIP_THRESHOLD), "--force_intra", "0",
+                   "--reset_interval", str(RESET_INTERVAL), "--verbose", "2", "--verbose_json", "1", "--calc_ssim", "0",
                    "--stream_path", str(directory / "streams")]
         if repeat or not output.exists():
             subprocess.run(command, cwd=DCVC, check=True, env=os.environ.copy())
@@ -128,7 +128,7 @@ def summarize_run(output: Path, command: list[str], sources: dict, model: str, d
         points = []
         for name, source in sources.items():
             raw = (output.parent / "streams" / dataset / f"{name}_q{qp}.bin").read_bytes()
-            point = account_stream(raw, source["frames"], source["fps"], DELAYS[model])
+            point = account_stream(raw, source["frames"], source["fps"], NATIVE_FRAMES[model])
             official = metrics[name][f"{qp_index:03}"]
             if abs(point["bpp"] - official["ave_all_frame_bpp"]) > 1e-6:
                 raise ValueError("physical stream and official bpp differ")
@@ -142,10 +142,10 @@ def main() -> None:
     parser.add_argument("--work", type=Path, default=ROOT / ".build/pht-tok")
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--models", choices=DELAYS, nargs="+", default=list(DELAYS))
+    parser.add_argument("--models", choices=NATIVE_FRAMES, nargs="+", default=list(NATIVE_FRAMES))
     parser.add_argument("--uvg", type=Path)
     parser.add_argument("--repeat", action="store_true")
-    parser.add_argument("--qps", nargs="+", type=int, choices=range(64), default=QPS)
+    parser.add_argument("--qps", nargs="+", type=int, choices=QP_RANGE, default=QPS)
     parser.add_argument("--sources", type=int)
     parser.add_argument("--frames", type=int)
     args = parser.parse_args()

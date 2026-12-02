@@ -8,6 +8,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
+from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD
 from pht_tok.native.adapter import NativeNetworks, frame_input
 from pht_tok.native.units import NativeSchedule
 
@@ -85,7 +86,7 @@ def rank_quadrant_channels(
     backend: str,
     rgb_clips: list[Tensor],
     qps: tuple[int, ...] = (16, 32, 48),
-    skip_threshold: float = 0.15,
+    skip_threshold: float = SKIP_THRESHOLD,
 ) -> tuple[Tensor, dict]:
     """Measure leave-one-channel-out marginal RD slope ΔMSE_c / (ΔBits_c + eps) on Train fit clips."""
     nets = NativeNetworks(weights_dir, backend, skip_threshold)
@@ -101,7 +102,7 @@ def rank_quadrant_channels(
     total_units = 0
 
     for clip in rgb_clips:
-        units = list(NativeSchedule(delay, reset_interval=128).units(len(clip)))
+        units = list(NativeSchedule(delay, reset_interval=RESET_INTERVAL).units(len(clip)))
         for qp in qps:
             first_pkt = nets.encode(clip, units[0], qp)
             first_rec = nets.decode(first_pkt)[0].clone()
