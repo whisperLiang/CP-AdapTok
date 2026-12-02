@@ -75,6 +75,8 @@ AdaptiveTokStream 的实际预测分支检出是 `27e5d83`，Ordered pin 为 `73
 
 保留 `PHTTok._mode`、`PHTEncoder`、`PHTDecoder`、`CodecConfig`、`ChunkHeader`、`NativeEntropy`、`centered_yuv` 和 `official_settings`。迁移端将原生模型加载指向 `pht_tok.native.adapter`，校验指向生产 profile API，构建指向 `native/build.sh`。原 CP-AdapTok main pin 保持其旧路径兼容，Ordered 的实际迁移已在独立检出验证。下游原工作树的修改摘要在核验前后一致。[迁移及复现](reproduction_commands.md#adaptivetokstream)
 
+收尾时，下游预测分支发布了 `576b5ba8cb96c977755fa627bb626fa6272089dd`。该版本仍固定到原 Ordered pin。使用已发布的 CP-AdapTok `c607b5de6249c090e19ddc023691cac94b96a22b` 复验，44 项合约/流媒体、8 项 Ordered CUDA、2 项官方 Native CUDA 及两种固定参考评测均通过。两次标准路径的码流字节、参考漂移和 PSNR 记录一致。新版下游 worker 的共享槽路径使官方 Native 每单元 IPC 多 16–17 字节。新版迁移补丁同时记录可选 DREC 的入口路径迁移，兼容裁决涵盖标准 CUDA 路径。[新版迁移补丁](reproduction_commands.md#已发布的下游预测分支)
+
 ## 质量、复杂度与 Git
 
 CPU-only PyTorch 通过 88 项，CUDA 全量通过 111 项。Ruff、mypy 和全部 benchmark 帮助通过，发布图表和三组生产 CLI 已复现。定向变异全部检出，共 19/19。

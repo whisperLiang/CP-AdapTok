@@ -659,6 +659,52 @@
       }
     },
     "consumer_tested": "27e5d83",
+    "latest_revision_recheck": {
+      "checks": {
+        "contracts": {
+          "pytest": "44 passed, 1 deselected in 2.25s",
+          "sha256": "602d23f02f14645f0887ec68153df38cd9073b7f541c11d865d7d7bc7ad9e74e"
+        },
+        "fixed_reference_study": {
+          "sha256": "a8f36bdf57cfc33b06677b2c615520af43b05795f0dd1eb1437a845a7347278c",
+          "units": {
+            "closed_loop": 128,
+            "fixed_official": 128
+          }
+        },
+        "native": {
+          "pytest": "2 passed, 8 deselected in 33.45s",
+          "sha256": "42ad059e17f6dc720c003c98a200ddd8ca7b6e2a96e8d5bb8f57a89c154897bb"
+        },
+        "ordered": {
+          "pytest": "8 passed, 2 deselected in 116.30s (0:01:56)",
+          "sha256": "90f7d59aaa8f2c203df885ee1125f0bd95cbda7e2ce270c2e227a607a08a587d"
+        }
+      },
+      "consumer_commit": "576b5ba8cb96c977755fa627bb626fa6272089dd",
+      "fixed_reference_output_exact": true,
+      "matching_codec_ledgers_excluding_transport_timings": [
+        "native_hts-equivalence.json",
+        "native_ld-equivalence.json",
+        "pht_hts-a3-l16-equivalence.json",
+        "pht_hts-a3-l8-equivalence.json",
+        "pht_hts-a4-l8-equivalence.json",
+        "pht_ld-a3-l16-equivalence.json",
+        "pht_ld-a3-l8-equivalence.json",
+        "pht_ld-a4-l8-equivalence.json"
+      ],
+      "migrated_ordered_pin": "c607b5de6249c090e19ddc023691cac94b96a22b",
+      "native_worker_ipc_delta_bytes": {
+        "cause": "Serialized shared-memory slot path is longer in downstream 576b5ba.",
+        "maximum": 17,
+        "minimum": 16,
+        "units": 24
+      },
+      "original_ordered_pin": "73946752f8f8b6fe2c93a9954faa7140c1e3c458",
+      "patch_sha256": "bffa984dfff83f99c6783e061390d1e54b499fbef01b77270bd2edd754b4c472",
+      "portable_path_notice": "The patch migrates existing optional DREC source paths. Cross-device DREC is outside the measured matrix.",
+      "scope": "Standard Ordered PHT2, official Native CUDA, independent receiver and the fixed-reference benchmark."
+    },
     "migrated_ordered_pin": "b2756fc175bc0e8dd309c87511e593182b67b950",
     "original_main_codec_pin": "a1c1997c2117321d26ffbedcbe2d433d560904df",
     "original_ordered_pin": "73946752f8f8b6fe2c93a9954faa7140c1e3c458",
