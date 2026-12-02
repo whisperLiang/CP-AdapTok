@@ -1,13 +1,13 @@
-"""Instrument the pinned official DCVC-UF CUDA codec and NAL path."""
+"""Load and run the pinned official DCVC-UF CUDA networks."""
 
 from pathlib import Path
 
 import torch
 from torch import Tensor
 
-from baselines.dcvc_uf.frames import BaseFrame, FrameInfo
-from baselines.dcvc_uf.units import Unit, pad_indices
 from common.integrity import tensor_digest
+from pht_tok.native.units import Unit, pad_indices
+from pht_tok.native.wire import BaseFrame, FrameInfo
 from third_party.DCVC.src.models.image_model import DMCI
 from third_party.DCVC.src.models.video_model_ht import DMC as HT
 from third_party.DCVC.src.models.video_model_ld import DMC as LD
@@ -15,18 +15,36 @@ from third_party.DCVC.src.utils.common import ModelStructure, get_state_dict
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb
 
 
+def _center_rgb(rgb: Tensor) -> Tensor:
+    return rgb2ycbcr(rgb).half() - 0.5
+
+
+def centered_yuv(video: Tensor, maximum: int, device: torch.device) -> Tensor:
+    if video.ndim != 4 or video.shape[1] != 3 or not 1 <= len(video) <= maximum:
+        raise ValueError(f"expected 1–{maximum} native RGB frames with shape T,3,H,W")
+    if not video.is_floating_point() and video.dtype != torch.uint8:
+        raise ValueError("RGB input must be floating point in [0, 1] or unsigned eight-bit")
+    rgb = video.to(device=device, dtype=torch.float32)
+    if video.dtype == torch.uint8:
+        rgb = rgb / 255
+    return _center_rgb(rgb)
+
+
+def pack_centered(frames: Tensor, coded: int) -> Tensor:
+    tail = frames[-1:].expand(coded - len(frames), -1, -1, -1)
+    planes = torch.cat((frames, tail)).reshape(1, 3 * coded, *frames.shape[-2:])
+    return planes.contiguous(memory_format=torch.channels_last)
+
+
 def frame_input(rgb: Tensor, unit: Unit) -> Tensor:
     frames = rgb[list(pad_indices(unit))]
-    yuv = rgb2ycbcr(frames).reshape(1, 3 * unit.coded, *frames.shape[-2:])
-    return (yuv.half() - 0.5).contiguous(memory_format=torch.channels_last)
+    planes = _center_rgb(frames).reshape(1, 3 * unit.coded, *frames.shape[-2:])
+    return planes.contiguous(memory_format=torch.channels_last)
 
 
 def restore_native_rgb(yuv: list[Tensor], unit: Unit, height: int, width: int) -> Tensor:
     decoded = torch.cat(yuv[:unit.valid])[..., :height, :width]
     return ycbcr2rgb(decoded + 0.5).float()
-
-
-
 
 def load_weights(net, path: Path, skip_threshold: float):
     net.eval().requires_grad_(False)
@@ -37,6 +55,19 @@ def load_weights(net, path: Path, skip_threshold: float):
     net.load_state_dict(sd, strict=True)
     net.update(skip_threshold)
     return net.half().cuda().to(memory_format=torch.channels_last)
+
+
+def install_intra_reference(video, frame: Tensor, *, apply_feature_adaptor: bool) -> None:
+    video.clear_dpb()
+    video.add_ref_feature_from_frame(frame, apply_feature_adaptor=apply_feature_adaptor)
+
+
+def encode_intra(model, frame: Tensor, qp: int, index: int) -> tuple[BaseFrame, Tensor]:
+    height, width = frame.shape[-2:]
+    right, bottom = model.get_padding_size(height, width, 16)
+    encoded = model.compress(frame, qp, bottom, right)
+    info = FrameInfo(index, height, width, qp, True, encoded["ec_parallel"], False)
+    return BaseFrame(info, encoded["bit_stream"]), encoded["x_hat"]
 
 
 def decode_intra(model, base: BaseFrame) -> Tensor:
@@ -64,20 +95,17 @@ class NativeNetworks:
     def encode_centered(self, frames: Tensor, unit: Unit, qp: int) -> BaseFrame:
         if len(frames) != unit.valid:
             raise ValueError("frames must match the native coding unit")
-        tail = frames[-1:].expand(unit.coded - unit.valid, -1, -1, -1)
-        source = torch.cat((frames, tail)).reshape(1, 3 * unit.coded, *frames.shape[-2:])
-        return self._encode(source.contiguous(memory_format=torch.channels_last), unit, qp)
+        return self._encode(pack_centered(frames, unit.coded), unit, qp)
 
     def _encode(self, source: Tensor, unit: Unit, qp: int) -> BaseFrame:
+        if unit.intra:
+            packet, frame = encode_intra(self.intra, source, qp, unit.start)
+            install_intra_reference(self.video, frame, apply_feature_adaptor=True)
+            return packet
         height, width = source.shape[-2:]
         right, bottom = DMCI.get_padding_size(height, width, 16)
-        if unit.intra:
-            encoded = self.intra.compress(source, qp, bottom, right)
-            self.video.clear_dpb()
-            self.video.add_ref_feature_from_frame(encoded["x_hat"])
-        else:
-            encoded = self.video.compress(source, qp, unit.reset, bottom, right)
-        info = FrameInfo(unit.start, height, width, qp, unit.intra, encoded['ec_parallel'], unit.reset)
+        encoded = self.video.compress(source, qp, unit.reset, bottom, right)
+        info = FrameInfo(unit.start, height, width, qp, False, encoded['ec_parallel'], unit.reset)
         return BaseFrame(info, encoded['bit_stream'])
 
     def decode(self, base: BaseFrame) -> list[Tensor]:
@@ -87,8 +115,7 @@ class NativeNetworks:
             result = self.video.decompress(base.payload, sps, info.qp, info.parallel, info.reset)["x_hat"]
             return result if isinstance(result, list) else [result]
         x = decode_intra(self.intra, base)
-        self.video.clear_dpb()
-        self.video.add_ref_feature_from_frame(x, apply_feature_adaptor=False)
+        install_intra_reference(self.video, x, apply_feature_adaptor=False)
         return [x]
 
     def reference_hash(self, unit: Unit) -> str:

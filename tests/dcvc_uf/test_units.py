@@ -1,6 +1,6 @@
 import pytest
 
-from baselines.dcvc_uf.units import NativeSchedule, Unit, pad_indices
+from pht_tok.native.units import NativeSchedule, Unit, pad_indices
 
 
 def test_first_frame_stands_alone_and_full_units_keep_order():

@@ -9,12 +9,11 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from baselines.dcvc_uf.frames import BaseFrame, FrameInfo
-from baselines.dcvc_uf.native import NativeNetworks, decode_intra
-from baselines.dcvc_uf.official import NativeNAL
 from pht_tok.bitstream import NO_REFERENCE, Chunk, ChunkHeader, CorruptStream, Mode, StreamReader
 from pht_tok.config import CodecConfig
 from pht_tok.entropy import NativeEntropy
+from pht_tok.native.adapter import NativeNetworks, decode_intra, encode_intra
+from pht_tok.native.wire import NativeNAL
 from pht_tok.official_adapter import (
     HTSBackend,
     LDBackend,
@@ -131,12 +130,10 @@ class PHTEncoder(Peer):
         mode = Mode.INTRA if self.backend == "hts" else Mode.LD_INTRA
         header = ChunkHeader(self.model_id, chunk_id, NO_REFERENCE, version, height, width,
                              qp, 1, mode, 1, False)
-        encoded = self.intra.compress(frame.contiguous(memory_format=torch.channels_last), qp,
-                                      (-height) % 16, (-width) % 16)
-        info = FrameInfo(chunk_id, height, width, qp, True, encoded["ec_parallel"], False)
-        nal = NativeNAL().encode(BaseFrame(info, encoded["bit_stream"]))
-        stream = Chunk.pack(header, (nal,))
-        self.install(header, encoded["x_hat"])
+        encoded, reconstructed = encode_intra(self.intra, frame.contiguous(memory_format=torch.channels_last),
+                                              qp, chunk_id)
+        stream = Chunk.pack(header, (NativeNAL().encode(encoded),))
+        self.install(header, reconstructed)
         return stream
 
     @torch.inference_mode()

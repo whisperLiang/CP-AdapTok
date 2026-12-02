@@ -8,6 +8,7 @@ from torch import Tensor
 
 from common.integrity import tensor_digest
 from pht_tok.bitstream import NATIVE_FRAMES, ChunkHeader
+from pht_tok.native.adapter import install_intra_reference, pack_centered
 
 GROUPS = 4
 CHUNK_FRAMES = NATIVE_FRAMES["hts"]
@@ -50,10 +51,7 @@ def require_centered_frames(frames: Tensor, maximum: int) -> None:
 
 def assemble(frames: Tensor) -> Tensor:
     require_centered_frames(frames, CHUNK_FRAMES)
-    padding = frames[-1:].expand(CHUNK_FRAMES - len(frames), -1, -1, -1)
-    return torch.cat((frames, padding)).reshape(1, 24, *frames.shape[-2:]).contiguous(
-        memory_format=torch.channels_last
-    )
+    return pack_centered(frames, CHUNK_FRAMES)
 
 
 class NativeBackend:
@@ -67,8 +65,7 @@ class NativeBackend:
 
     def initialize(self, reconstructed_i: Tensor) -> None:
         """Install an independently decoded, padded official I-frame."""
-        self.model.clear_dpb()
-        self.model.add_ref_feature_from_frame(reconstructed_i, apply_feature_adaptor=False)
+        install_intra_reference(self.model, reconstructed_i, apply_feature_adaptor=False)
         if not hasattr(self.proxy, "pht_analyze"):
             raise RuntimeError("the pinned PHT CUDA extension is required for this backend")
         self.commit_reference(self.snapshot_reference(intra=True))

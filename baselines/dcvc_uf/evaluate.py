@@ -12,10 +12,10 @@ from io import BytesIO
 from pathlib import Path
 
 from common.artifacts import write_json
+from pht_tok.native.wire import read_access_unit
 from third_party.DCVC.src.utils.stream_helper import (
     NalType,
     read_header,
-    read_ip_remaining,
     read_sps_remaining,
 )
 
@@ -29,7 +29,7 @@ def account_stream(raw: bytes, frames: int, fps: float, delay: int) -> dict:
     if not raw or frames < 1 or delay < 1 or not math.isfinite(fps) or fps <= 0:
         raise ValueError("stream and source timing are required")
     data = BytesIO(raw)
-    dimensions: dict[int, tuple[int, int]] = {}
+    parameters: dict[int, dict] = {}
     units = []
     valid = padding = i_bytes = p_bytes = sps_bytes = payload_bytes = 0
     height = width = 0
@@ -38,16 +38,16 @@ def account_stream(raw: bytes, frames: int, fps: float, delay: int) -> dict:
         header = read_header(data)
         kind, sps_id = header["nal_type"], header["sps_id"]
         if kind == NalType.NAL_SPS:
-            sps = read_sps_remaining(data, sps_id)
-            dimensions[sps_id] = sps["height"], sps["width"]
+            parameters[sps_id] = read_sps_remaining(data, sps_id)
             sps_bytes += data.tell() - offset
             continue
-        current = dimensions[sps_id]
+        frame = read_access_unit(data, kind, parameters[sps_id], valid)
+        info, payload = frame.info, frame.payload
+        current = (info.height, info.width)
         if valid and current != (height, width):
             raise ValueError("changing resolutions need a separate rate ledger")
         height, width = current
-        qp, parallel, reset, payload = read_ip_remaining(data)
-        intra = kind == NalType.NAL_I
+        intra = info.intra
         coded = 1 if intra else delay
         count = min(coded, frames - valid)
         if count <= 0 or not payload or (not valid and not intra):
@@ -56,8 +56,8 @@ def account_stream(raw: bytes, frames: int, fps: float, delay: int) -> dict:
         i_bytes += size if intra else 0
         p_bytes += 0 if intra else size
         payload_bytes += len(payload)
-        units.append(dict(start=valid, valid=count, coded=coded, intra=intra, qp=qp, reset=bool(reset),
-                          offset=offset, payload_bytes=len(payload), bytes=size, parallel=parallel))
+        units.append(dict(start=valid, valid=count, coded=coded, intra=intra, qp=info.qp, reset=info.reset,
+                          offset=offset, payload_bytes=len(payload), bytes=size, parallel=info.parallel))
         valid += count
         padding += coded - count
     if valid != frames or i_bytes + p_bytes + sps_bytes != len(raw) or height * width <= 0:

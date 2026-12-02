@@ -1,8 +1,8 @@
-"""Read and write the pinned DCVC-UF I/P and sequence-parameter NAL units."""
+"""Frames and NAL I/O for the pinned DCVC-UF wire format."""
 
+from dataclasses import dataclass
 from io import BytesIO
 
-from baselines.dcvc_uf.frames import BaseFrame, FrameInfo
 from third_party.DCVC.src.utils.stream_helper import (
     NalType,
     read_header,
@@ -13,8 +13,39 @@ from third_party.DCVC.src.utils.stream_helper import (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class FrameInfo:
+    index: int
+    height: int
+    width: int
+    qp: int
+    intra: bool
+    parallel: int
+    reset: bool
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.index < 2**32 or not (0 < self.height <= 8192 and 0 < self.width <= 8192):
+            raise ValueError("invalid frame index or dimensions")
+        if not 0 <= self.qp < 64 or not 1 <= self.parallel <= 8 or (self.intra and self.reset):
+            raise ValueError("invalid native frame flags or QP")
+
+
+@dataclass(frozen=True, slots=True)
+class BaseFrame:
+    info: FrameInfo
+    payload: bytes
+
+
 def _sps(info: FrameInfo) -> dict:
     return {"sps_id": 0, "height": info.height, "width": info.width}
+
+
+def read_access_unit(source: BytesIO, kind: NalType, sps: dict, index: int) -> BaseFrame:
+    if kind not in (NalType.NAL_I, NalType.NAL_P):
+        raise ValueError("expected one native I/P access unit")
+    qp, parallel, reset, payload = read_ip_remaining(source)
+    info = FrameInfo(index, sps["height"], sps["width"], qp, kind == NalType.NAL_I, parallel, bool(reset))
+    return BaseFrame(info, payload)
 
 
 class NativeNAL:
@@ -39,13 +70,9 @@ class NativeNAL:
         if header["nal_type"] == NalType.NAL_SPS:
             self.sps = read_sps_remaining(source, header["sps_id"])
             header = read_header(source)
-        if header["nal_type"] not in (NalType.NAL_I, NalType.NAL_P):
-            raise ValueError("expected one native I/P access unit")
         if self.sps is None or header["sps_id"] != self.sps["sps_id"]:
             raise ValueError("missing native sequence parameter set")
-        qp, parallel, reset, payload = read_ip_remaining(source)
+        frame = read_access_unit(source, header["nal_type"], self.sps, index)
         if source.read(1):
             raise ValueError("unexpected trailing NAL data")
-        info = FrameInfo(index, self.sps["height"], self.sps["width"], qp,
-                         header["nal_type"] == NalType.NAL_I, parallel, bool(reset))
-        return BaseFrame(info, payload)
+        return frame

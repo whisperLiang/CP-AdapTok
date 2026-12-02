@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from baselines.dcvc_uf.native import NativeNetworks, frame_input
-from baselines.dcvc_uf.units import NativeSchedule
+from pht_tok.native.adapter import NativeNetworks, frame_input
+from pht_tok.native.units import NativeSchedule
 from pht_tok.official_adapter import HTSAdapter
 
 pytestmark = pytest.mark.gpu

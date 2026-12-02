@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from baselines.dcvc_uf.units import Unit
 from pht_tok import PHTTok
 from pht_tok.api import centered_yuv
 from pht_tok.cli import input_clip, write_outputs
+from pht_tok.native.units import Unit
 from pht_tok.official_adapter import require_centered_frames
 
 

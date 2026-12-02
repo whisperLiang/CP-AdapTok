@@ -8,8 +8,8 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from baselines.dcvc_uf.native import NativeNetworks, frame_input
-from baselines.dcvc_uf.units import NativeSchedule
+from pht_tok.native.adapter import NativeNetworks, frame_input
+from pht_tok.native.units import NativeSchedule
 
 
 def validate_quadrant_permutation(pi: Tensor, channels: int) -> Tensor:

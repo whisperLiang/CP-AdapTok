@@ -7,15 +7,15 @@ from pathlib import Path
 import cv2
 import torch
 
-from baselines.dcvc_uf.native import NativeNetworks
-from baselines.dcvc_uf.official import NativeNAL
-from baselines.dcvc_uf.units import NativeSchedule
 from common.artifacts import write_json
 from common.data import require_unsealed_path
 from common.performance import timed
 from common.video import VideoSpec, read_video
 from pht_tok.api import PHTTok, official_settings
 from pht_tok.config import NATIVE_FRAMES, PROFILES, QP_RANGE, CodecConfig
+from pht_tok.native.adapter import NativeNetworks
+from pht_tok.native.units import NativeSchedule
+from pht_tok.native.wire import NativeNAL
 from third_party.DCVC.src.utils.common import set_torch_env
 
 IMAGE_TYPES = {".png", ".jpg", ".jpeg"}

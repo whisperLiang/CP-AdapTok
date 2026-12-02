@@ -12,9 +12,6 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from baselines.dcvc_uf.native import NativeNetworks
-from baselines.dcvc_uf.official import NativeNAL
-from baselines.dcvc_uf.units import NativeSchedule, Unit
 from common.data import require_unsealed_path
 from common.inputs import COHORT, inputs, source_clips
 from common.metrics import MetricSuite, metric_hashes
@@ -28,6 +25,9 @@ from pht_tok.config import (
     CodecConfig,
     checkpoint_directory,
 )
+from pht_tok.native.adapter import NativeNetworks
+from pht_tok.native.units import NativeSchedule, Unit
+from pht_tok.native.wire import NativeNAL
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb, ycbcr420_to_444_np
 from third_party.DCVC.src.utils.video_reader import YUV420Reader
 

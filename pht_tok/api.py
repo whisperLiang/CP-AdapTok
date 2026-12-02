@@ -7,12 +7,13 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from baselines.dcvc_uf.native import NativeNetworks
 from pht_tok.bitstream import Chunk, Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
 from pht_tok.config import NATIVE_FRAMES as NATIVE_FRAMES
 from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD, CodecConfig, checkpoint_directory
-from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb
+from pht_tok.native.adapter import NativeNetworks
+from pht_tok.native.adapter import centered_yuv as centered_yuv
+from third_party.DCVC.src.utils.transforms import ycbcr2rgb
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,14 +97,3 @@ class PHTTok:
 def official_settings():
     return {"skip_threshold": SKIP_THRESHOLD, "reset_interval": RESET_INTERVAL,
             "initial_intra": True, "periodic_intra": False}
-
-
-def centered_yuv(video: Tensor, maximum: int, device: torch.device) -> Tensor:
-    if video.ndim != 4 or video.shape[1] != 3 or not 1 <= len(video) <= maximum:
-        raise ValueError(f"expected 1–{maximum} native RGB frames with shape T,3,H,W")
-    if not video.is_floating_point() and video.dtype != torch.uint8:
-        raise ValueError("RGB input must be floating point in [0, 1] or unsigned eight-bit")
-    rgb = video.to(device=device, dtype=torch.float32)
-    if video.dtype == torch.uint8:
-        rgb = rgb / 255
-    return rgb2ycbcr(rgb).half() - 0.5

@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from baselines.dcvc_uf.native import NativeNetworks
 from pht_tok.api import PHTTok
 from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, flat_nhwc
+from pht_tok.native.adapter import NativeNetworks
 from third_party.DCVC.src.utils.common import get_state_dict, set_torch_env
 
 

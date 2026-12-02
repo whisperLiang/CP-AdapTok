@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 import torch
 
-from baselines.dcvc_uf.native import NativeNetworks
 from pht_tok.bitstream import Mode
 from pht_tok.codec import MissingReference, PHTDecoder, PHTEncoder, assemble
+from pht_tok.native.adapter import NativeNetworks
 from third_party.DCVC.src.utils.common import set_torch_env
 
 pytestmark = pytest.mark.gpu
