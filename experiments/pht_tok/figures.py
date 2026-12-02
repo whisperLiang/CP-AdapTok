@@ -209,6 +209,11 @@ def plot_visuals(folder: Path, evidence: Path, formats: Sequence[str]) -> None:
         save_figure(fig, folder, f"adaptok_K{budget}_comparison", formats)
 
 
+def evidence_file(root: Path, name: str) -> Path:
+    path = root / name
+    return path if path.is_file() else path.with_stem(f"{path.stem}_ordered")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results", type=Path, required=True, help="experiment folder or published evidence snapshot")
@@ -226,23 +231,17 @@ def main() -> None:
         curves = [*native.values(), *(r for summary in summaries for r in summary["curves"])]
         plot_ablation_rd(args.output, curves, args.formats)
         plot_extra_rate(args.output, summaries, args.formats)
-    throughput = root / "throughput.csv"
-    replay = root / "dynamic_evidence.json"
-    play = root / "dynamic_network.csv"
-    # Published evidence retains its original filenames and byte digests.
-    if not throughput.is_file():
-        throughput = root / "throughput_ordered.csv"
-    if not replay.is_file():
-        replay = root / "dynamic_evidence_ordered.json"
-    if not play.is_file():
-        play = root / "dynamic_network_ordered.csv"
-    if throughput.is_file() and replay.is_file():
+    throughput, replay, play = (evidence_file(root, name) for name in
+                                ("throughput.csv", "dynamic_evidence.json", "dynamic_network.csv"))
+    has_runtime = throughput.is_file() and replay.is_file()
+    has_playout = play.is_file()
+    if has_runtime:
         plot_runtime_and_dynamic(args.output, csv_rows(throughput), json.loads(replay.read_text()), args.formats)
-    if play.is_file():
+    if has_playout:
         plot_playout(args.output, csv_rows(play), args.formats)
     if args.visuals is not None:
         plot_visuals(args.output, args.visuals, args.formats)
-    if not (summaries or play.is_file() or args.visuals or (throughput.is_file() and replay.is_file())):
+    if not (summaries or has_playout or args.visuals or has_runtime):
         parser.error("no curve, throughput, replay or comparison ledger was found")
 
 

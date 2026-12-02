@@ -32,7 +32,7 @@ from pht_tok.codec import PHTDecoder, ReferenceKey, model_identifier
 from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES, QP_RANGE, SKIP_THRESHOLD, mode_for
 from pht_tok.integrity import tensor_digest
 from pht_tok.native.adapter import NativeNetworks
-from pht_tok.native.wire import NativeNAL
+from pht_tok.native.wire import BaseFrame, NativeNAL
 from pht_tok.official_adapter import Reference
 from third_party.DCVC.src.utils.common import set_torch_env
 
@@ -174,6 +174,50 @@ def push_prefixes(ep, stream, unit, check_receiver=None, *, commit=True):
     return session, images
 
 
+def fixed_reference_packet(ep, source, qp, index, unit, previous, stock, control):
+    intra = previous.intra or previous.reset
+    reference = Reference(intra, tuple(stock.video.proxy.audit_reference(intra)))
+    for peer in (ep.tx, ep.rx):
+        peer.adapter.commit_reference(reference)
+        peer.key = ReferenceKey(index - 1, 0, source.yuv.shape[-2], source.yuv.shape[-1])
+    stock.decode(control)
+    frames = source.yuv[unit.start:unit.start + unit.valid]
+    return ep.tx.encode_chunk_once(frames, qp, index, ep.case.reference, mode=ep.case.mode,
+                                   reset=unit.reset, commit=False)
+
+
+def progressive_clip(ep, source: Source, qp: int, layers: int, stock: NativeNetworks | None):
+    units = ep.case.units(len(source.rgb))
+    sizes: list[list[int]] = [[] for _ in range(layers)]
+    images: list[list[torch.Tensor]] = [[] for _ in range(layers)]
+    ep.reset()
+    controls: list[BaseFrame] = []
+    if stock is not None:
+        writer, reader = NativeNAL(), NativeNAL()
+        streams = [official_encode(stock, source, unit, qp, writer) for unit in units]
+        controls = [reader.decode(raw, unit.start) for raw, unit in zip(streams, units, strict=True)]
+
+    for index, unit in enumerate(units):
+        if unit.intra:
+            packet = ep.encode_progressive(source, unit, qp)
+            intra = ep.rx.decode_prefix(packet.data).reconstruct()
+            if stock is not None:
+                stock.decode(controls[index])
+            display = [intra] * layers
+            boundaries = packet.prefix_boundaries * layers
+        else:
+            packet = (ep.encode_progressive(source, unit, qp) if stock is None else
+                      fixed_reference_packet(ep, source, qp, index, unit, units[index - 1], stock, controls[index]))
+            _, display = push_prefixes(ep, packet, unit, commit=stock is None)
+            boundaries = packet.prefix_boundaries
+            if stock is None:
+                exact_tuple(ep.tx.adapter.reference.tensors, ep.rx.adapter.reference.tensors, "closed-loop reference")
+        for stage, (end, frames) in enumerate(zip(boundaries, display, strict=True)):
+            sizes[stage].append(end)
+            images[stage].extend(frames)
+    return units, sizes, images
+
+
 @torch.inference_mode()
 def evaluate_progressive_method(
     weights_dir: Path,
@@ -189,7 +233,6 @@ def evaluate_progressive_method(
 ) -> tuple[list[dict], dict]:
     case = Case.progressive(backend, layers, k_ref)
     ep = Endpoints(weights_dir, case)
-    tx, rx = ep.tx, ep.rx
     stock = NativeNetworks(base_weights, backend, SKIP_THRESHOLD) if fixed_official_ref else None
 
     method_name = f"{label}_{backend}_L{layers}_r{0 if fixed_official_ref else k_ref}"
@@ -200,61 +243,12 @@ def evaluate_progressive_method(
 
     for qp in qps:
         for source in sources:
-            units = case.units(len(source.rgb))
-            sizes: list[list[int]] = [[] for _ in range(layers)]
-            images: list[list[torch.Tensor]] = [[] for _ in range(layers)]
-            ep.reset()
-
-            if fixed_official_ref:
-                assert stock is not None
-                writer, reader = NativeNAL(), NativeNAL()
-                streams = [official_encode(stock, source, u, qp, writer) for u in units]
-                controls = [reader.decode(raw, u.start) for raw, u in zip(streams, units, strict=True)]
-
-            for idx, unit in enumerate(units):
-                if unit.intra:
-                    pkt = ep.encode_progressive(source, unit, qp)
-                    sess = rx.decode_prefix(pkt.data)
-                    out0 = sess.reconstruct()
-                    if fixed_official_ref:
-                        assert stock is not None
-                        stock.decode(controls[0])
-                    for st in range(layers):
-                        sizes[st].append(pkt.prefix_boundaries[0])
-                        images[st].extend(out0)
-                    ref_bytes_sum[qp] += pkt.prefix_boundaries[0]
-                    full_bytes_sum[qp] += pkt.prefix_boundaries[0]
-                    unit_count += 1
-                    continue
-
-                if fixed_official_ref:
-                    assert stock is not None
-                    prev_u = units[idx - 1]
-                    state = tuple(stock.video.proxy.audit_reference(prev_u.intra or prev_u.reset))
-                    ref_obj = Reference(prev_u.intra or prev_u.reset, state)
-                    for peer in (tx, rx):
-                        peer.adapter.commit_reference(ref_obj)
-                        peer.key = ReferenceKey(idx - 1, 0, source.yuv.shape[-2], source.yuv.shape[-1])
-                    stock.decode(controls[idx])
-                    frames = source.yuv[unit.start:unit.start + unit.valid]
-                    pkt = tx.encode_chunk_once(frames, qp, idx, k_ref, mode=case.mode, reset=unit.reset, commit=False)
-                else:
-                    pkt = ep.encode_progressive(source, unit, qp)
-                _, display = push_prefixes(ep, pkt, unit, commit=not fixed_official_ref)
-                for stage, (end, frames) in enumerate(zip(pkt.prefix_boundaries, display, strict=True)):
-                    sizes[stage].append(end)
-                    images[stage].extend(frames)
-
-                if not fixed_official_ref:
-                    assert tx.adapter.reference is not None and rx.adapter.reference is not None
-                    exact_tuple(tx.adapter.reference.tensors, rx.adapter.reference.tensors, "closed-loop reference")
-
-                ref_bytes_sum[qp] += pkt.prefix_boundaries[k_ref - 1]
-                full_bytes_sum[qp] += pkt.prefix_boundaries[-1]
-                unit_count += 1
-
-            for st in range(1, layers + 1):
-                all_rows.extend(score_clip(source, units, sizes[st - 1], images[st - 1], qp, method_name, st, quality))
+            units, sizes, images = progressive_clip(ep, source, qp, layers, stock)
+            ref_bytes_sum[qp] += sum(sizes[k_ref - 1])
+            full_bytes_sum[qp] += sum(sizes[-1])
+            unit_count += len(units)
+            for stage, (byte_counts, reconstruction) in enumerate(zip(sizes, images, strict=True), 1):
+                all_rows.extend(score_clip(source, units, byte_counts, reconstruction, qp, method_name, stage, quality))
 
     meta = {
         "method": method_name,

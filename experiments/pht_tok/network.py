@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -176,6 +177,27 @@ def summarize(rows):
                ("payload_bytes", "wire_bytes", "received_wire_bytes", "feedback_bytes", "late_wire_bytes", "reference_bytes")}}
 
 
+def paired_video_intervals(rows: list[dict], source_names: list[str]) -> dict:
+    by_video: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for row in rows:
+        by_video[row["method"], row["source"]].append(row)
+    result = {}
+    for backend in ("hts", "ld"):
+        native = f"native_{backend}"
+        controls = [summarize(by_video[native, name])["drop_penalized_psnr_db"] for name in source_names]
+        for suffix in ("", "_oracle"):
+            method = f"a3_{backend}_L16{suffix}"
+            scores = [summarize(by_video[method, name])["drop_penalized_psnr_db"] for name in source_names]
+            values = [score - control for score, control in zip(scores, controls, strict=True)]
+            draws = np.random.default_rng(272026).choice(values, (10000, len(values)), replace=True).mean(axis=1)
+            result[f"{method}_minus_{native}"] = {
+                "mean_db": float(np.mean(values)),
+                "per_video_db": dict(zip(source_names, values, strict=True)),
+                "bootstrap_95_db": np.percentile(draws, [2.5, 97.5]).tolist(),
+            }
+    return result
+
+
 @torch.inference_mode()
 def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path, timing_table: Path) -> dict:
     with timing_table.open(newline="") as f:
@@ -198,7 +220,8 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
     intervals: dict[str, dict] = {}
     sources_names = sorted({s.name for s in validate})
 
-    for scenario, trace in traces().items():
+    scenarios = traces()
+    for scenario, trace in scenarios.items():
         scen_rows = []
         for label, ep in endpoints:
             timings = tuple(float(profiles[label][f"{side}_ms_p50"]) / 1000.0 for side in ("encode", "decode"))
@@ -212,22 +235,7 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
                 aggregate.append({"trace": scenario, "method": recs[0]["method"], **summarize(recs)})
         details.extend({"trace": scenario, **r} for r in scen_rows)
 
-        # Paired video bootstrap intervals for A3 vs Native
-        intervals[scenario] = {}
-        for backend, cand_m in (("hts", "a3_hts_L16"), ("ld", "a3_ld_L16")):
-            nat_m = f"native_{backend}"
-            for suffix in ("", "_oracle"):
-                vals = []
-                for src_name in sources_names:
-                    a = summarize([r for r in scen_rows if r["source"] == src_name and r["method"] == nat_m])
-                    b = summarize([r for r in scen_rows if r["source"] == src_name and r["method"] == cand_m + suffix])
-                    vals.append(b["drop_penalized_psnr_db"] - a["drop_penalized_psnr_db"])
-                draws = np.random.default_rng(272026).choice(vals, (10000, len(vals)), replace=True).mean(axis=1)
-                intervals[scenario][f"{cand_m}{suffix}_minus_{nat_m}"] = {
-                    "mean_db": float(np.mean(vals)),
-                    "per_video_db": dict(zip(sources_names, vals, strict=True)),
-                    "bootstrap_95_db": np.percentile(draws, [2.5, 97.5]).tolist(),
-                }
+        intervals[scenario] = paired_video_intervals(scen_rows, sources_names)
         print(f"[Dynamic Network] {scenario} complete", flush=True)
 
     write_csv(out_dir / "dynamic_network.csv", aggregate)
@@ -235,7 +243,7 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
         "reads": reads,
         "calibration_reads": train_reads,
         "paired_video_intervals": intervals,
-        "traces_mbps": {k: t.knots for k, t in traces().items()},
+        "traces_mbps": {k: t.knots for k, t in scenarios.items()},
         "playout_s": PLAYOUT,
         "rtt_s": RTT,
         "feedback_bytes_per_unit": FEEDBACK_BYTES,
