@@ -17,12 +17,17 @@ import torch
 from pht_tok import PHTTok, api, codec, config
 from pht_tok.codec import MissingReference
 
+timed: Callable
 try:
-    from pht_tok.timing import timed
+    from pht_tok.timing import timed as production_timed
+
+    timed = production_timed
 except ModuleNotFoundError as error:
     if error.name != "pht_tok.timing":
         raise
-    from common.performance import timed
+    from common.performance import timed as archive_timed
+
+    timed = archive_timed
 
 STARTED = perf_counter()
 
