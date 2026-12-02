@@ -76,3 +76,27 @@ def test_explicit_profile_refuses_a_checkpoint_with_a_different_digest(tmp_path,
     (tmp_path / "cvpr2026_image.pth.tar").write_bytes(b"not the official intra weights")
     with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_image"):
         checkpoint_directory(tmp_path, "ld", "psnr")
+
+
+def test_profiles_match_frozen_bundles_without_reading_research_manifest(monkeypatch):
+    from pathlib import Path
+
+    from common.paths import ROOT
+    from pht_tok.config import profile_hashes
+
+    manifest = ROOT / "results/pht_tok/ordered/checkpoint_manifest.json"
+    research = json.loads(manifest.read_bytes())["bundles"]
+    original_open = Path.open
+
+    def open_without_research(path, *args, **kwargs):
+        if path == manifest:
+            raise AssertionError("production opened the research checkpoint manifest")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_without_research)
+    for profile, bundle in (("psnr", "a3"), ("perceptual", "a4")):
+        for backend in ("ld", "hts"):
+            expected = {name: research[bundle]["files"][name]["sha256"] for name in (
+                "cvpr2026_image.pth.tar", f"cvpr2026_video_{backend}.pth.tar",
+            )}
+            assert profile_hashes(backend, profile) == expected

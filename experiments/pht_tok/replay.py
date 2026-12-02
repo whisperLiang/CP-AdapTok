@@ -23,7 +23,6 @@ from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
 from pht_tok.config import (
     NATIVE_FRAMES,
-    PROFILES,
     RESET_INTERVAL,
     SKIP_THRESHOLD,
     CodecConfig,
@@ -33,6 +32,7 @@ from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb, ycbcr420
 from third_party.DCVC.src.utils.video_reader import YUV420Reader
 
 HEIGHT, WIDTH = NATIVE_SHAPE
+TRAINED_PROFILES = {"a3": "psnr", "a4": "perceptual"}
 EXPECTED_VALIDATION_READS = {"train": 0, "validation": 174, "test": 0}
 FEATURED_CASES = (
     ("a3", "hts", 8), ("a3", "hts", 16), ("a3", "ld", 8), ("a3", "ld", 16),
@@ -43,7 +43,7 @@ FEATURED_CASES = (
 def experiment_checkpoint(label: str, backend: str, base: Path, bundles: Path) -> Path:
     if label in ("native", "a0"):
         return base
-    profile = next((name for name, stage in PROFILES.items() if stage == label), None)
+    profile = TRAINED_PROFILES.get(label)
     return checkpoint_directory(bundles / label, backend, profile)
 
 

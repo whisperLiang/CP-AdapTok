@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "image": {
+    "cvpr2026_image.pth.tar": "b3b900de23f30e4fc437010ddffe6a5413a56d6cfd97fb6235adbcd2b6973302"
+  },
+  "profiles": {
+    "psnr": {
+      "ld": {
+        "cvpr2026_video_ld.pth.tar": "311e88b80d98b6b35bc8673c9ad2803c6c1a032f1c0be2c719ba73bbdbfbae06"
+      },
+      "hts": {
+        "cvpr2026_video_hts.pth.tar": "060eabd98d5bcbb55571343bef3838155b4af857136c22bb8b39ee93ba0c5ed8"
+      }
+    },
+    "perceptual": {
+      "ld": {
+        "cvpr2026_video_ld.pth.tar": "f825520985f8fa529f8f676abbe057bddcf9bfc965348235ad6eb344a288309a"
+      },
+      "hts": {
+        "cvpr2026_video_hts.pth.tar": "0f46a13c77f6b8ef29cc4b7a0e0e5d75df92af5062eacd91cfb506cf59c49c8b"
+      }
+    }
+  }
+}

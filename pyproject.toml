@@ -23,6 +23,9 @@ include = [
     "third_party.DCVC.src.layers*", "third_party.DCVC.src.utils*",
 ]
 
+[tool.setuptools.package-data]
+pht_tok = ["profiles.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: actual upstream networks", "gpu: CUDA required", "slow: native resolution"]

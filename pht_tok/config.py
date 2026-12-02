@@ -1,18 +1,18 @@
 """Backend geometry, reference cuts and verified checkpoint profiles."""
 
+import json
 from dataclasses import dataclass
+from importlib.resources import files
 from pathlib import Path
 from typing import Final
 
-from common.inputs import json_at
 from common.integrity import sha256_file
-from common.paths import ROOT
 from pht_tok.bitstream import NATIVE_FRAMES as NATIVE_FRAMES
 from pht_tok.bitstream import QP_RANGE as QP_RANGE
 from pht_tok.bitstream import Mode
 
 DEFAULT_REFERENCE_LAYERS: Final = {("ld", 8): 5, ("ld", 16): 10, ("hts", 8): 4, ("hts", 16): 8}
-PROFILES: Final = {"psnr": "a3", "perceptual": "a4"}
+PROFILES: Final = ("psnr", "perceptual")
 SKIP_THRESHOLD: Final = 0.15
 RESET_INTERVAL: Final = 128
 EVALUATION_QPS: Final = (16, 32, 48, 63)
@@ -54,9 +54,8 @@ class CodecConfig:
 
 
 def profile_hashes(backend: str, profile: str) -> dict[str, str]:
-    files = json_at(ROOT / "results/pht_tok/ordered/checkpoint_manifest.json")["bundles"][PROFILES[profile]]["files"]
-    names = ("cvpr2026_image.pth.tar", f"cvpr2026_video_{backend}.pth.tar")
-    return {name: files[name]["sha256"] for name in names}
+    catalog = json.loads(files("pht_tok").joinpath("profiles.json").read_text(encoding="utf-8"))
+    return catalog["image"] | catalog["profiles"][profile][backend]
 
 
 def checkpoint_directory(checkpoint: Path, backend: str, profile: str | None) -> Path:
