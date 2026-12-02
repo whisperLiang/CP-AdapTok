@@ -12,8 +12,8 @@ import numpy as np
 import torch
 
 from common.data import dataset_path, require_unsealed_path
-from common.integrity import sha256_file as file_sha256
-from common.video import VideoSpec, read_video
+from pht_tok.integrity import sha256_file as file_sha256
+from pht_tok.media import VideoSpec, read_video
 
 
 def source_metadata(path, fps=30):

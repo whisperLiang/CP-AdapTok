@@ -11,7 +11,6 @@ import torch
 from scipy.interpolate import PchipInterpolator
 
 from common.artifacts import write_csv, write_json
-from common.integrity import tensor_digest
 from common.paths import ROOT
 from experiments.pht_tok.replay import (
     FEATURED_CASES,
@@ -31,6 +30,7 @@ from experiments.pht_tok.replay import (
 )
 from pht_tok.codec import PHTDecoder, ReferenceKey, model_identifier
 from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES, QP_RANGE, SKIP_THRESHOLD, mode_for
+from pht_tok.integrity import tensor_digest
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.wire import NativeNAL
 from pht_tok.official_adapter import Reference

@@ -11,7 +11,7 @@ import numpy as np
 from torch import Tensor
 
 from common.paths import ROOT
-from common.video import NATIVE_SHAPE, rgb_tensor
+from pht_tok.media import NATIVE_SHAPE, rgb_tensor
 
 ALLOWED_ROLES = {"train": {"train"}, "validation": {"validation", "historical-development"}}
 

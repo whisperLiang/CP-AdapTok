@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from common.integrity import sha256_file as file_sha256
+from pht_tok.integrity import sha256_file as file_sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO_ID = "yeahhhh326/AdapTok"

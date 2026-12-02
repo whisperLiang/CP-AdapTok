@@ -6,25 +6,30 @@ build-backend = "setuptools.build_meta"
 name = "cp-adaptok"
 version = "0.2.0"
 requires-python = ">=3.10"
-dependencies = ["torch", "numpy", "PyYAML", "Pillow", "scipy", "opencv-python-headless"]
+dependencies = ["torch", "numpy", "scipy"]
 
 [project.optional-dependencies]
-eval = ["lpips", "pytorch-msssim", "DISTS-pytorch", "matplotlib"]
+cli = ["opencv-python-headless"]
+train = ["opencv-python-headless", "Pillow", "lpips"]
+eval = ["opencv-python-headless", "Pillow", "PyYAML", "lpips", "pytorch-msssim", "DISTS-pytorch", "matplotlib"]
 dev = ["pytest", "pytest-cov", "mypy", "ruff", "radon"]
 
 [project.scripts]
-codec-bench = "benchmarks.__main__:main"
 pht-tok = "pht_tok.cli:main"
+
+[tool.setuptools]
+include-package-data = false
 
 [tool.setuptools.packages.find]
 include = [
-    "pht_tok*", "baselines*", "common*", "benchmarks*", "experiments", "experiments.pht_tok",
-    "third_party", "third_party.DCVC", "third_party.DCVC.src", "third_party.DCVC.src.models*",
-    "third_party.DCVC.src.layers*", "third_party.DCVC.src.utils*",
+    "pht_tok", "pht_tok.native",
+    "third_party.DCVC", "third_party.DCVC.src.models",
+    "third_party.DCVC.src.layers", "third_party.DCVC.src.utils",
 ]
 
 [tool.setuptools.package-data]
 pht_tok = ["profiles.json"]
+"third_party.DCVC" = ["LICENSE.txt", "NOTICE.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

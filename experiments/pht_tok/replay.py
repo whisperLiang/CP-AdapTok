@@ -15,7 +15,6 @@ from torch import Tensor
 from common.data import require_unsealed_path
 from common.inputs import COHORT, inputs, source_clips
 from common.metrics import MetricSuite, metric_hashes
-from common.video import NATIVE_SHAPE
 from pht_tok.bitstream import Mode
 from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
 from pht_tok.config import (
@@ -25,6 +24,7 @@ from pht_tok.config import (
     CodecConfig,
     checkpoint_directory,
 )
+from pht_tok.media import NATIVE_SHAPE
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.units import NativeSchedule, Unit
 from pht_tok.native.wire import NativeNAL

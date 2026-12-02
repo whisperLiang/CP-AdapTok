@@ -10,7 +10,7 @@ from torch import Tensor
 
 from common.data import AuditedFrames, load_cohort
 from common.paths import ROOT
-from common.video import NATIVE_SHAPE
+from pht_tok.media import NATIVE_SHAPE
 
 COHORT = ROOT / "configs/validation_cohort.json"
 PLAN = ROOT / "configs/sequence_manifest.json"

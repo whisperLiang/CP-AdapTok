@@ -1,4 +1,4 @@
-"""Native RGB decoding and geometry shared by all evaluations."""
+"""Decode user-supplied media on its original RGB pixel grid."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,9 +7,7 @@ import cv2
 import numpy as np
 import torch
 
-from common.paths import ROOT
-from third_party.DCVC.src.utils.transforms import ycbcr2rgb
-
+IMAGE_TYPES = frozenset({".jpg", ".png", ".jpeg"})
 NATIVE_SHAPE = (1080, 1920)
 
 
@@ -19,7 +17,7 @@ def read_video(spec):
 
 
 def resolve(path):
-    return ROOT / Path(path).expanduser()
+    return Path(path).expanduser().resolve()
 
 
 @dataclass(frozen=True)
@@ -35,7 +33,7 @@ def read_video_frames(spec):
     """Decode exactly the requested contiguous window, retaining uint8 CPU pixels."""
     source = resolve(spec.path)
     if source.is_dir():
-        paths = sorted(p for p in source.iterdir() if p.suffix.lower() in (".jpg", ".png", ".jpeg"))
+        paths = sorted(p for p in source.iterdir() if p.suffix.lower() in IMAGE_TYPES)
         selected = paths[spec.start : spec.start + spec.frames]
         if len(selected) != spec.frames:
             raise ValueError(f"not enough frames: {spec.path}")
@@ -65,7 +63,3 @@ def read_container(spec):
     finally:
         capture.release()
     return frames
-
-
-def restore_rgb(centered_yuv, height, width):
-    return ycbcr2rgb((centered_yuv[..., :height, :width] + 0.5).clamp(0, 1)).clamp(0, 1)

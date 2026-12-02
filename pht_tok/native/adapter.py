@@ -5,7 +5,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from common.integrity import tensor_digest
+from pht_tok.integrity import tensor_digest
 from pht_tok.native.units import Unit, pad_indices
 from pht_tok.native.wire import BaseFrame, FrameInfo
 from third_party.DCVC.src.models.image_model import DMCI

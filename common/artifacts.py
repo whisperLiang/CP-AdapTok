@@ -1,12 +1,13 @@
 """Common experiment artifacts and synchronized CUDA timings."""
 
 import csv
-import json
 import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import torch
+
+from pht_tok.artifacts import write_json as write_json
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -24,21 +25,6 @@ def write_csv(path: Path, rows: list[dict]) -> None:
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
-
-
-def write_json(path: Path, data) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    value = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-    with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            stream.write(value)
-            stream.flush()
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-
 
 
 def environment() -> dict:

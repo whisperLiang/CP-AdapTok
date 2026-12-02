@@ -11,7 +11,7 @@ from baselines.adaptok.artifacts import write_video
 from baselines.adaptok.runner import prepare_source
 from baselines.adaptok.video_reader import manifest_sources, read_input, source_metadata
 from common.paths import ROOT
-from common.video import VideoSpec, read_video
+from pht_tok.media import VideoSpec, read_video
 
 
 @pytest.fixture

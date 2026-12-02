@@ -6,8 +6,8 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from common.integrity import tensor_digest
 from pht_tok.bitstream import NATIVE_FRAMES, ChunkHeader
+from pht_tok.integrity import tensor_digest
 from pht_tok.native.adapter import install_intra_reference, pack_centered
 
 GROUPS = 4

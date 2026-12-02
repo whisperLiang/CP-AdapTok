@@ -6,10 +6,10 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Final
 
-from common.integrity import sha256_file
 from pht_tok.bitstream import NATIVE_FRAMES as NATIVE_FRAMES
 from pht_tok.bitstream import QP_RANGE as QP_RANGE
 from pht_tok.bitstream import Mode
+from pht_tok.integrity import sha256_file
 
 DEFAULT_REFERENCE_LAYERS: Final = {("ld", 8): 5, ("ld", 16): 10, ("hts", 8): 4, ("hts", 16): 8}
 PROFILES: Final = ("psnr", "perceptual")

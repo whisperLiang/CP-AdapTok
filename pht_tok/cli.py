@@ -7,29 +7,26 @@ from pathlib import Path
 import cv2
 import torch
 
-from common.artifacts import write_json
-from common.data import require_unsealed_path
-from common.performance import timed
-from common.video import VideoSpec, read_video
 from pht_tok.api import PHTTok, official_settings
+from pht_tok.artifacts import write_json
 from pht_tok.config import NATIVE_FRAMES, PROFILES, QP_RANGE, CodecConfig
+from pht_tok.media import IMAGE_TYPES, VideoSpec, read_video
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.units import NativeSchedule
 from pht_tok.native.wire import NativeNAL
+from pht_tok.timing import timed
 from third_party.DCVC.src.utils.common import set_torch_env
-
-IMAGE_TYPES = {".png", ".jpg", ".jpeg"}
 
 
 def input_clip(location: Path, count: int | None):
-    path = require_unsealed_path(location)
+    path = location.expanduser().resolve()
     if path.is_dir():
         entries = sorted(item for item in path.iterdir() if item.suffix.lower() in IMAGE_TYPES)
         count = len(entries) if count is None else count
-        for item in entries[:count]:
-            require_unsealed_path(item)
         fps = 30.0
     else:
+        if not path.is_file():
+            raise ValueError(f"cannot open {path}")
         reader = cv2.VideoCapture(str(path))
         try:
             if not reader.isOpened():

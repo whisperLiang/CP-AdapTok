@@ -10,9 +10,9 @@ import torch
 from common.artifacts import write_csv, write_json
 from common.inputs import json_at
 from common.paths import ROOT
-from common.performance import distribution, timed
 from experiments.pht_tok.replay import FEATURED_CASES, Case, Endpoints, experiment_checkpoint, uvg_source
 from pht_tok.config import QP_RANGE
+from pht_tok.timing import distribution, timed
 from third_party.DCVC.src.utils.common import set_torch_env
 
 STEADY_START = 33  # I plus four eight-frame P chunks, matched across both backends.

@@ -1,5 +1,6 @@
 import argparse
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -38,7 +39,15 @@ def test_rgb_input_is_normalized_on_the_native_grid():
         require_centered_frames(values[:0], 1)
 
 
-def test_cli_reads_only_requested_frames_and_accounts_written_bytes(tmp_path):
+def test_cli_reads_only_requested_frames_and_accounts_written_bytes(tmp_path, monkeypatch):
+    original_open = Path.open
+
+    def open_without_test_manifest(path, *args, **kwargs):
+        if path.name == "cpat_test.json":
+            raise AssertionError("the production CLI read a research data manifest")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_without_test_manifest)
     images = tmp_path / "frames"
     images.mkdir()
     for i in range(2):
@@ -79,8 +88,6 @@ def test_explicit_profile_refuses_a_checkpoint_with_a_different_digest(tmp_path,
 
 
 def test_profiles_match_frozen_bundles_without_reading_research_manifest(monkeypatch):
-    from pathlib import Path
-
     from common.paths import ROOT
     from pht_tok.config import profile_hashes
 

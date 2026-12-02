@@ -7,8 +7,8 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
-from common.integrity import sha256_file
-from common.video import NATIVE_SHAPE
+from pht_tok.integrity import sha256_file
+from pht_tok.media import NATIVE_SHAPE
 
 
 class MetricSuite:
