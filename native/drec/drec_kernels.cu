@@ -5,17 +5,54 @@
 #include "drec_kernels.cuh"
 
 #include <ATen/cuda/CUDAContext.h>
+#include <c10/cuda/CUDAGuard.h>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <array>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace {
 
-const int16_t* g_wsilu_lut_dev = nullptr;
-at::Tensor g_wsilu_lut_holder;
-const uint8_t* g_scale_lut_dev[16] = { nullptr };
-at::Tensor g_scale_lut_holders[16];
+struct DeviceLuts {
+    at::Tensor wsilu;
+    std::array<at::Tensor, 16> scale;
+};
+
+std::mutex drec_lut_mutex;
+std::unordered_map<int, DeviceLuts> drec_luts;
+
+// Captured CUDA graphs retain the table's device address for their entire lifetime.
+void install_lut(at::Tensor& holder, const at::Tensor& values)
+{
+    const c10::cuda::CUDAGuard guard(values.device());
+    auto flattened = values.reshape({-1});
+    if (holder.defined()) {
+        TORCH_CHECK(holder.equal(flattened), "cannot change a registered DREC lookup table");
+        return;
+    }
+    holder = flattened.clone();
+    at::cuda::getCurrentCUDAStream(values.get_device()).synchronize();
+}
+
+const int16_t* wsilu_lut(int device)
+{
+    std::lock_guard<std::mutex> lock(drec_lut_mutex);
+    auto found = drec_luts.find(device);
+    if (found == drec_luts.end() || !found->second.wsilu.defined()) return nullptr;
+    return found->second.wsilu.data_ptr<int16_t>();
+}
+
+const uint8_t* scale_lut(int device, int bits)
+{
+    std::lock_guard<std::mutex> lock(drec_lut_mutex);
+    auto found = drec_luts.find(device);
+    TORCH_CHECK(bits >= 0 && bits < 16 && found != drec_luts.end() && found->second.scale[bits].defined(),
+                "DREC scale LUT not initialized for b_scales");
+    return found->second.scale[bits].data_ptr<uint8_t>();
+}
 
 inline int check_nhwc_stride(const at::Tensor& t, const char* name)
 {
@@ -887,8 +924,8 @@ void drec_set_wsilu_lut(const at::Tensor& lut_i16)
 {
     TORCH_CHECK(lut_i16.is_cuda() && lut_i16.scalar_type() == at::kShort && lut_i16.numel() == 65536,
                 "WSiLU LUT must be CUDA int16[65536]");
-    g_wsilu_lut_holder = lut_i16.contiguous();
-    g_wsilu_lut_dev = g_wsilu_lut_holder.data_ptr<int16_t>();
+    std::lock_guard<std::mutex> lock(drec_lut_mutex);
+    install_lut(drec_luts[lut_i16.get_device()].wsilu, lut_i16);
 }
 
 void drec_set_scale_lut(int scale_bits, const at::Tensor& lut_u8)
@@ -896,8 +933,8 @@ void drec_set_scale_lut(int scale_bits, const at::Tensor& lut_u8)
     TORCH_CHECK(scale_bits >= 0 && scale_bits < 16, "scale_bits out of range [0, 15]");
     TORCH_CHECK(lut_u8.is_cuda() && lut_u8.scalar_type() == at::kByte && lut_u8.numel() == 65536,
                 "Scale LUT must be CUDA uint8[65536]");
-    g_scale_lut_holders[scale_bits] = lut_u8.contiguous();
-    g_scale_lut_dev[scale_bits] = g_scale_lut_holders[scale_bits].data_ptr<uint8_t>();
+    std::lock_guard<std::mutex> lock(drec_lut_mutex);
+    install_lut(drec_luts[lut_u8.get_device()].scale[scale_bits], lut_u8);
 }
 
 at::Tensor drec_conv1x1_cuda(
@@ -931,41 +968,44 @@ at::Tensor drec_conv1x1_cuda(
     const int16_t* sc2_ptr = sc2_i16.has_value() ? sc2_i16->data_ptr<int16_t>() : nullptr;
     const int16_t* q_ptr = quant_i16.has_value() ? quant_i16->data_ptr<int16_t>() : nullptr;
     int16_t* out_ptr = out_i16.data_ptr<int16_t>();
+    const auto* table = wsilu_lut(x_i16.get_device());
+    TORCH_CHECK(table || (epilogue != DrecEpilogue::BiasWSiLU && epilogue != DrecEpilogue::BiasWSiLUChunkAdd),
+                "DREC WSiLU LUT not initialized");
 
     switch (epilogue) {
         case DrecEpilogue::Bias:
             drec_conv1x1_mma_kernel<DrecEpilogue::Bias><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasWSiLU:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasWSiLU><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasWSiLUChunkAdd:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasWSiLUChunkAdd><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasShortcut:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasShortcut><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasShortcut2:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasShortcut2><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasWithQuant:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasWithQuant><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
         case DrecEpilogue::BiasShortcutWithQuant:
             drec_conv1x1_mma_kernel<DrecEpilogue::BiasShortcutWithQuant><<<grid, block, 0, stream>>>(
-                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, g_wsilu_lut_dev,
+                x_ptr, bhi_ptr, blo_ptr, bias_ptr, sh_o_ptr, sh_q_ptr, table,
                 sc1_ptr, sc2_ptr, q_ptr, out_ptr, M, N, K, sA, sOut, sSc1, sSc2, b_out, b_sc1, b_sc2, b_q_shift);
             break;
     }
@@ -1167,15 +1207,14 @@ std::tuple<at::Tensor, at::Tensor> drec_build_index_dec_cuda(
     const at::Tensor& scales_i16, int b_scales, int skip_thres_i16,
     at::Tensor& out_u8, at::Tensor& cond_out_bool)
 {
-    TORCH_CHECK(b_scales >= 0 && b_scales < 16 && g_scale_lut_dev[b_scales] != nullptr,
-                "DREC scale LUT not initialized for b_scales");
+    const auto* table = scale_lut(scales_i16.get_device(), b_scales);
     const int ss = check_nhwc_stride(scales_i16, "idx_dec_scales");
     const int C = static_cast<int>(scales_i16.size(1));
     const int HW = static_cast<int>(scales_i16.size(2) * scales_i16.size(3));
     const int total = C * HW;
     auto stream = at::cuda::getCurrentCUDAStream();
     drec_build_index_dec_kernel<<<(total + 255) / 256, 256, 0, stream>>>(
-        scales_i16.data_ptr<int16_t>(), g_scale_lut_dev[b_scales],
+        scales_i16.data_ptr<int16_t>(), table,
         static_cast<int16_t>(skip_thres_i16), out_u8.data_ptr<uint8_t>(),
         cond_out_bool.data_ptr<bool>(), C, HW, ss);
     return { out_u8, cond_out_bool };
@@ -1185,8 +1224,7 @@ std::tuple<at::Tensor, at::Tensor> drec_build_index_enc_cuda(
     const at::Tensor& symbols_fp16, const at::Tensor& scales_i16, int b_scales, int skip_thres_i16,
     at::Tensor& out_i16, at::Tensor& cond_out_bool)
 {
-    TORCH_CHECK(b_scales >= 0 && b_scales < 16 && g_scale_lut_dev[b_scales] != nullptr,
-                "DREC scale LUT not initialized for b_scales");
+    const auto* table = scale_lut(scales_i16.get_device(), b_scales);
     const int ssym = check_nhwc_stride(symbols_fp16, "idx_enc_sym");
     const int ss = check_nhwc_stride(scales_i16, "idx_enc_scales");
     const int C = static_cast<int>(scales_i16.size(1));
@@ -1195,7 +1233,7 @@ std::tuple<at::Tensor, at::Tensor> drec_build_index_enc_cuda(
     auto stream = at::cuda::getCurrentCUDAStream();
     drec_build_index_enc_kernel<<<(total + 255) / 256, 256, 0, stream>>>(
         symbols_fp16.data_ptr<at::Half>(), scales_i16.data_ptr<int16_t>(),
-        g_scale_lut_dev[b_scales], static_cast<int16_t>(skip_thres_i16),
+        table, static_cast<int16_t>(skip_thres_i16),
         out_i16.data_ptr<int16_t>(), cond_out_bool.data_ptr<bool>(), C, HW, ssym, ss);
     return { out_i16, cond_out_bool };
 }
