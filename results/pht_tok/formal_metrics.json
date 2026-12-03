@@ -1,0 +1,512 @@
+{
+  "reference_tag": "archive/pht-tok-ordered-final",
+  "validation_frames": 174,
+  "by_backend": {
+    "ld": {
+      "quality": {
+        "historical": {
+          "mbps": 1.7541931034482758,
+          "global_psnr": 30.29333676526905,
+          "lpips": 0.23233269334867082,
+          "dists": 0.15198871287806281,
+          "extra_rate_lpips_pct": -53.476427531662175,
+          "psnr_bd_rate_pct": 6.1167707275930425
+        },
+        "measured": {
+          "mbps": 1.71496,
+          "global_psnr": 30.167919102219948,
+          "lpips": 0.2320263707774809,
+          "dists": 0.15492095995223384,
+          "extra_rate_lpips_pct": -54.63726622150147,
+          "psnr_bd_rate_pct": 7.447663711060567
+        },
+        "measured_layers16": {
+          "mbps": 1.7370068965517242,
+          "global_psnr": 30.167919102219948,
+          "lpips": 0.2320263707774809,
+          "dists": 0.15492095995223384,
+          "extra_rate_lpips_pct": -54.0540995593531,
+          "psnr_bd_rate_pct": 8.466000861294553
+        },
+        "delta": {
+          "mbps": -0.0392331034482758,
+          "global_psnr": -0.1254176630491024,
+          "lpips": -0.00030632257118992645,
+          "dists": 0.0029322470741710294,
+          "extra_rate_lpips_pct": -1.160838689839295,
+          "psnr_bd_rate_pct": 1.3308929834675247
+        }
+      },
+      "training": {
+        "checkpoint_sha256": "5d2d8c7abe28f3bbf87db17c0a52f05db7fd9598c019e62434c6b304e3b43e0e",
+        "fit_videos": [
+          "DAVIS2017:rhino",
+          "DAVIS2017:flamingo",
+          "DAVIS2017:bmx-bumps",
+          "DAVIS2017:planes-water",
+          "DAVIS2017:paragliding",
+          "DAVIS2017:lucia"
+        ],
+        "updates": {
+          "decoder-warmup": 420,
+          "joint-rd": 750,
+          "prefix-perceptual": 450
+        },
+        "pixel_reads": {
+          "train": 85104,
+          "validation": 0,
+          "calibration": 0,
+          "test": 0
+        }
+      }
+    },
+    "hts": {
+      "quality": {
+        "historical": {
+          "mbps": 1.3977489655172415,
+          "global_psnr": 27.844550709484412,
+          "lpips": 0.280117380550538,
+          "dists": 0.17638083607300944,
+          "extra_rate_lpips_pct": -61.22371361388967,
+          "psnr_bd_rate_pct": 4.1403948042942815
+        },
+        "measured": {
+          "mbps": 1.4030937931034484,
+          "global_psnr": 27.843718062841845,
+          "lpips": 0.2759710295960821,
+          "dists": 0.17610971441214113,
+          "extra_rate_lpips_pct": -62.49796755091369,
+          "psnr_bd_rate_pct": 4.72692759306571
+        },
+        "measured_layers16": {
+          "mbps": 1.4060082758620691,
+          "global_psnr": 27.843718062841845,
+          "lpips": 0.2759710295960821,
+          "dists": 0.17610971441214113,
+          "extra_rate_lpips_pct": -62.420068961722194,
+          "psnr_bd_rate_pct": 4.934579235151797
+        },
+        "delta": {
+          "mbps": 0.005344827586206913,
+          "global_psnr": -0.0008326466425678802,
+          "lpips": -0.0041463509544558685,
+          "dists": -0.00027112166086831757,
+          "extra_rate_lpips_pct": -1.274253937024021,
+          "psnr_bd_rate_pct": 0.5865327887714287
+        }
+      },
+      "training": {
+        "checkpoint_sha256": "258a75b29e675bae8b268ad104a264896a9d5d37a88e5fbe7c4e9cf494c0b26a",
+        "fit_videos": [
+          "DAVIS2017:rhino",
+          "DAVIS2017:flamingo",
+          "DAVIS2017:bmx-bumps",
+          "DAVIS2017:planes-water",
+          "DAVIS2017:paragliding",
+          "DAVIS2017:lucia"
+        ],
+        "updates": {
+          "decoder-warmup": 420,
+          "joint-rd": 750,
+          "resolution-refinement": 260,
+          "prefix-perceptual": 450
+        },
+        "pixel_reads": {
+          "train": 155242,
+          "validation": 0,
+          "calibration": 0,
+          "test": 0
+        }
+      }
+    }
+  },
+  "engineering": [
+    {
+      "backend": "ld",
+      "layers": 8,
+      "k_ref": 5,
+      "checked_units": 174,
+      "checked_frames": 174,
+      "fragmented_p_units": 171,
+      "random_budget_switch_p_units": 171,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1262385,
+          "progressive_full_bytes": 1283885,
+          "overhead_pct": 1.703125433207786
+        }
+      ]
+    },
+    {
+      "backend": "hts",
+      "layers": 8,
+      "k_ref": 4,
+      "checked_units": 26,
+      "checked_frames": 174,
+      "fragmented_p_units": 23,
+      "random_budget_switch_p_units": 23,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 8,
+          "qp": 32,
+          "native_bytes": 1046031,
+          "progressive_full_bytes": 1048295,
+          "overhead_pct": 0.2164371801600451
+        }
+      ]
+    },
+    {
+      "backend": "ld",
+      "layers": 16,
+      "k_ref": 10,
+      "checked_units": 174,
+      "checked_frames": 174,
+      "fragmented_p_units": 171,
+      "random_budget_switch_p_units": 171,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1262385,
+          "progressive_full_bytes": 1299849,
+          "overhead_pct": 2.9677158711486573
+        }
+      ]
+    },
+    {
+      "backend": "hts",
+      "layers": 16,
+      "k_ref": 8,
+      "checked_units": 26,
+      "checked_frames": 174,
+      "fragmented_p_units": 23,
+      "random_budget_switch_p_units": 23,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1046031,
+          "progressive_full_bytes": 1050401,
+          "overhead_pct": 0.4177696454502833
+        }
+      ]
+    }
+  ],
+  "runtime": {
+    "backends": {
+      "ld": {
+        "metrics": {
+          "encode_fps": {
+            "reference": 232.12133205697342,
+            "measured": 232.91149116262295,
+            "ratio": 1.0034040779390996,
+            "pass": true
+          },
+          "decode_fps": {
+            "reference": 128.95306478121222,
+            "measured": 129.29511727754354,
+            "ratio": 1.0026525348343729,
+            "pass": true
+          },
+          "serial_fps": {
+            "reference": 82.89914054265786,
+            "measured": 83.1412731392324,
+            "ratio": 1.0029208094919868,
+            "pass": true
+          },
+          "peak_gpu_bytes": {
+            "reference": 6879890944,
+            "measured": 5982387712,
+            "ratio": 0.8695468810035836,
+            "pass": true
+          }
+        },
+        "pass": true
+      },
+      "hts": {
+        "metrics": {
+          "encode_fps": {
+            "reference": 563.3027527012705,
+            "measured": 563.4128607515719,
+            "ratio": 1.0001954686885044,
+            "pass": true
+          },
+          "decode_fps": {
+            "reference": 300.7618959397823,
+            "measured": 294.46106654521384,
+            "ratio": 0.9790504399672025,
+            "pass": true
+          },
+          "serial_fps": {
+            "reference": 196.073296317568,
+            "measured": 193.38873300995297,
+            "ratio": 0.9863083685640343,
+            "pass": true
+          },
+          "peak_gpu_bytes": {
+            "reference": 10165809664,
+            "measured": 8105094144,
+            "ratio": 0.7972895826195158,
+            "pass": true
+          }
+        },
+        "pass": true
+      }
+    },
+    "tolerance": 0.03,
+    "pass": true
+  },
+  "paired_runtime": {
+    "archive": "53a7a207705c54a4e087d1704cc12b58cb610b6f",
+    "valid_pairs": 5,
+    "discarded_attempts": [],
+    "summary": {
+      "ld": {
+        "encode_fps": {
+          "median_ratio": 0.999604477920729,
+          "ratios": [
+            0.999604477920729,
+            1.0012685845764024,
+            0.9921689012864618,
+            1.02557044128924,
+            0.9905506132107582
+          ],
+          "pass": true
+        },
+        "decode_fps": {
+          "median_ratio": 1.0007199356522143,
+          "ratios": [
+            1.0040283878720144,
+            1.0007199356522143,
+            0.998380639027522,
+            1.0158758141073483,
+            0.9748865317948949
+          ],
+          "pass": true
+        },
+        "serial_fps": {
+          "median_ratio": 1.0009163429947305,
+          "ratios": [
+            1.0024409358871318,
+            1.0009163429947305,
+            0.9961441141349471,
+            1.0193378864583527,
+            0.9805201021714959
+          ],
+          "pass": true
+        },
+        "peak_gpu_bytes": {
+          "median_ratio": 1.0,
+          "ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "pass": true
+        }
+      },
+      "hts": {
+        "encode_fps": {
+          "median_ratio": 0.9938807643350394,
+          "ratios": [
+            0.9995987286400527,
+            1.0000031641359852,
+            0.9677800361656936,
+            0.9938807643350394,
+            0.9671834954372549
+          ],
+          "pass": true
+        },
+        "decode_fps": {
+          "median_ratio": 0.9953305876833077,
+          "ratios": [
+            0.9956921020709149,
+            0.9987687780138184,
+            0.9830533037611495,
+            0.9953305876833077,
+            0.9853115339219487
+          ],
+          "pass": true
+        },
+        "serial_fps": {
+          "median_ratio": 0.9948198535555285,
+          "ratios": [
+            0.9970682799764681,
+            0.9992035988532407,
+            0.9775903600552156,
+            0.9948198535555285,
+            0.9788370952870025
+          ],
+          "pass": true
+        },
+        "peak_gpu_bytes": {
+          "median_ratio": 1.0,
+          "ratios": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "pass": true
+        }
+      }
+    },
+    "pass": true
+  },
+  "drec": {
+    "8": {
+      "ops": {
+        "device": "NVIDIA H100 PCIe",
+        "cases": 16,
+        "mismatches": 0,
+        "sha256": "8e138971ada35af574ad1cebb77f51ab2b70ed27ea9e90bda95230f1c7b379b1"
+      },
+      "peers": {
+        "ld": {
+          "units": 35,
+          "layers": 8,
+          "references_match": true,
+          "symbols_match": true,
+          "wire_sha256": "335c062eb9019085bc5294b599f49b1355c95155ab902de0b30838ba22e16737",
+          "symbols_sha256": "b9822390330cfcf716f167e668a657bfb39b664ab2eba7a1f02f8e8b1ff148df",
+          "reference_sha256": "11b44b547e886d7d3e5119aa9a5f85572478e4ffe2a2ddd8bf17bdc85e4b56c4"
+        },
+        "hts": {
+          "units": 7,
+          "layers": 8,
+          "references_match": true,
+          "symbols_match": true,
+          "wire_sha256": "8f01c4d5c8b19d190d91e4b25214b436a2582a5295e11efa9b31bb929e86ce20",
+          "symbols_sha256": "d094f3c63586030721a93a5c509b04c858a637cbe1bd01765dd2a02ec474147f",
+          "reference_sha256": "ca6e35847b2c7168eb3c2b1c4e9ca59c05b64619d5fc6d270caf9d4ee314cafe"
+        }
+      }
+    },
+    "16": {
+      "ops": {
+        "device": "NVIDIA H100 PCIe",
+        "cases": 16,
+        "mismatches": 0,
+        "sha256": "8e138971ada35af574ad1cebb77f51ab2b70ed27ea9e90bda95230f1c7b379b1"
+      },
+      "peers": {
+        "ld": {
+          "units": 35,
+          "layers": 16,
+          "references_match": true,
+          "symbols_match": true,
+          "wire_sha256": "1b9a64d11c2bac87d058acf5f5c43748e985a42322809e1e4c8be4188cc1bc81",
+          "symbols_sha256": "b9822390330cfcf716f167e668a657bfb39b664ab2eba7a1f02f8e8b1ff148df",
+          "reference_sha256": "11b44b547e886d7d3e5119aa9a5f85572478e4ffe2a2ddd8bf17bdc85e4b56c4"
+        },
+        "hts": {
+          "units": 7,
+          "layers": 16,
+          "references_match": true,
+          "symbols_match": true,
+          "wire_sha256": "bae09f172ee9e72c46b77b7785740e1e159c6a283f6df2d09448c221e0a052d0",
+          "symbols_sha256": "d094f3c63586030721a93a5c509b04c858a637cbe1bd01765dd2a02ec474147f",
+          "reference_sha256": "ca6e35847b2c7168eb3c2b1c4e9ca59c05b64619d5fc6d270caf9d4ee314cafe"
+        }
+      }
+    }
+  },
+  "isolated_deployment_pass": true,
+  "dynamic": {
+    "8": {
+      "methods": [
+        "matched_native_hts",
+        "matched_native_ld",
+        "native_dcvc_hts",
+        "native_dcvc_ld",
+        "pht_tok_full_hts_L8",
+        "pht_tok_full_ld_L8",
+        "pht_tok_hts_L8",
+        "pht_tok_ld_L8",
+        "pht_tok_oracle_hts_L8",
+        "pht_tok_oracle_ld_L8"
+      ],
+      "traces": [
+        "post_encode_drop",
+        "pre_encode_change",
+        "random",
+        "recovery",
+        "stable"
+      ],
+      "validation_reads": {
+        "train": 0,
+        "validation": 174,
+        "test": 0
+      },
+      "calibration_reads": {
+        "train": 128,
+        "validation": 0,
+        "test": 0
+      }
+    },
+    "16": {
+      "methods": [
+        "matched_native_hts",
+        "matched_native_ld",
+        "native_dcvc_hts",
+        "native_dcvc_ld",
+        "pht_tok_full_hts_L16",
+        "pht_tok_full_ld_L16",
+        "pht_tok_hts_L16",
+        "pht_tok_ld_L16",
+        "pht_tok_oracle_hts_L16",
+        "pht_tok_oracle_ld_L16"
+      ],
+      "traces": [
+        "post_encode_drop",
+        "pre_encode_change",
+        "random",
+        "recovery",
+        "stable"
+      ],
+      "validation_reads": {
+        "train": 0,
+        "validation": 174,
+        "test": 0
+      },
+      "calibration_reads": {
+        "train": 128,
+        "validation": 0,
+        "test": 0
+      }
+    }
+  },
+  "adaptok": {
+    "validation_reads": {
+      "train": 0,
+      "validation": 174,
+      "test": 0
+    },
+    "calibration_reads": {
+      "train": 128,
+      "validation": 0,
+      "test": 0
+    }
+  }
+}

@@ -22,7 +22,7 @@
 | HT-S | 8 | 1.403 | 27.84 | 0.2760 | 0.1761 | +4.73% | −62.50% |
 | HT-S | 16 | 1.406 | 27.84 | 0.2760 | 0.1761 | +4.93% | −62.42% |
 
-相对归档 8 档，LD 的 PSNR 降低 0.13 dB，LPIPS 降低 0.0003。HT-S 的 PSNR 降低约 0.01 dB，LPIPS 降低 0.0041。PSNR BD-Rate 分别上升 1.33 和 0.59 个百分点。同一后端的 8 档和 16 档完整重建质量一致。QP 32 下，16 档比 8 档多用 1.29%（LD）和 0.21%（HT-S）的码率。 [8 档账本](validation_curves.csv) · [16 档账本](layers16/validation_curves.csv)
+相对归档 8 档，LD 的 PSNR 降低 0.125 dB，LPIPS 降低 0.0003。HT-S 的 PSNR 降低 0.001 dB，LPIPS 降低 0.0041。PSNR BD-Rate 分别上升 1.33 和 0.59 个百分点。同一后端的 8 档和 16 档完整重建质量一致。QP 32 下，16 档比 8 档多用 1.29%（LD）和 0.21%（HT-S）的码率。 [归档量化对比](formal_metrics.json) · [8 档账本](validation_curves.csv) · [16 档账本](layers16/validation_curves.csv) · [8 档率失真曲线](figures/rate_distortion.pdf) · [16 档率失真曲线](layers16/figures/rate_distortion.pdf)
 
 ## 三、H100 实时性能
 
@@ -56,7 +56,7 @@ UVG ShakeNDry 原生 1080p，QP 32。每种配置运行 3 次，每次取 129 �
 | HT-S | PHT-Tok Progressive | 625 | 15.37 | 0.2243 |
 | HT-S | PHT-Tok Oracle | 636 | 16.36 | 0.2202 |
 
-8 档下，渐进策略的按时帧 LPIPS、按时帧数和缺帧惩罚 PSNR 在两个后端上均低于 Full-only。16 档下，LD 渐进交付与 Full-only 的按时帧数为 852 和 851，缺帧惩罚 PSNR 为 31.37 和 31.26 dB。HT-S 的对应按时帧数为 617 和 710，缺帧惩罚 PSNR 为 15.01 和 21.04 dB。 [8 档网络汇总](dynamic_network.csv) · [16 档网络汇总](layers16/dynamic_network.csv)
+8 档下，渐进策略的按时帧 LPIPS、按时帧数和缺帧惩罚 PSNR 在两个后端上均低于 Full-only。16 档下，LD 渐进交付与 Full-only 的按时帧数为 852 和 851，缺帧惩罚 PSNR 为 31.37 和 31.26 dB。HT-S 的对应按时帧数为 617 和 710，缺帧惩罚 PSNR 为 15.01 和 21.04 dB。 [8 档网络汇总](dynamic_network.csv) · [16 档网络汇总](layers16/dynamic_network.csv) · [8 档回放图](figures/dynamic_playout.pdf) · [16 档回放图](layers16/figures/dynamic_playout.pdf)
 
 ## 五、工程契约与独立部署
 
@@ -82,3 +82,16 @@ DREC 的 16 个 CUDA 算子用例与 CPU 整数计算一致。对 LD 和 HT-S �
 | 12. 实现回归 | CPU 122 项、PHT CUDA 24 项、独立 AdapTok CUDA 1 项通过，Ruff 和 mypy 通过 |
 
 CPU 定向变异 9 项、GPU 定向变异 10 项和清单及摘要检查的 16 项变异均有对应失败测试。 [CPU 定向变异](mutations_cpu.json) · [CUDA 定向变异](mutations_gpu.json)
+
+## 六、公开 AdapTok 权重对照
+
+在 4 段 Train 留出视频的 128 帧上，用官方 AdapTok-S128 checkpoint 做 16 帧窗口推理，共评估每段视频的 8 个 token 预算。AdapTok 码率按固定宽度码本索引和 F13W 头部字节计算，PHT-Tok 使用实际 rANS 码流字节。下表仅统计两者码率相差不超过 8% 的逐片段、逐预算样本，差值均为 PHT-Tok Full-only 减 AdapTok 的配对中位数。
+
+| 后端 | 匹配数 / 候选数 | PSNR 差值（dB） | LPIPS 差值 |
+| --- | ---: | ---: | ---: |
+| LD | 32 / 32 | +7.35 | −0.0403 |
+| HT-S | 30 / 32 | +5.20 | −0.0160 |
+
+HT-S 在 `car-turn` 的每组 128 token 档位码率高 0.85%，LPIPS 高 0.0810。逐片段账本保留所有匹配偏差以及 Native DCVC-UF、Matched Native 的结果。校准阶段读取 Train 128 帧，Validation 和 Test 均为 0。 [匹配账本](adaptok-calibration/matched_per_clip.csv) · [单码流逐档账本](adaptok-calibration/single_stream_progressive.csv) · [每组 128 token 裁剪对照](figures/adaptok_K128_comparison.pdf)
+
+独立的 Validation 对照每档覆盖全部 174 帧。AdapTok 每窗每 Tile 使用 512、1,024、2,048 token 时，PSNR 分别为 22.99、25.12、26.00 dB，LPIPS 分别为 0.2625、0.2044、0.1828。该组记录官方分词器的重建质量，物理码流字节栏留空。两轮均通过官方权重哈希与推理前后状态校验。 [Validation 质量](adaptok-validation/adaptok_quality.csv) · [逐窗账本](adaptok-validation/adaptok_validation.json)

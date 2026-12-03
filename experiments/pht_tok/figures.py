@@ -114,24 +114,32 @@ def plot_playout(folder: Path, rows: list[dict], layers: int, formats: Sequence[
 
 def plot_visuals(folder: Path, evidence: Path, formats: Sequence[str]) -> None:
     crops = {"car-turn": (816, 606), "surf": (1048, 768), "train": (1408, 462), "mallard-fly": (994, 610)}
-    choices = ("adaptok", "native_dcvc_hts", "matched_native_hts", "pht_tok_full_hts_L8", "pht_tok_full_ld_L8")
+    choices = (
+        ("adaptok", "AdapTok-S128"),
+        ("native_dcvc_hts", "Native DCVC-UF HT-S"),
+        ("matched_native_hts", "Matched Native HT-S"),
+        ("pht_tok_full_hts_L8", "PHT-Tok HT-S Full-only"),
+        ("pht_tok_full_ld_L8", "PHT-Tok LD Full-only"),
+    )
     rows = csv_rows(evidence / "matched_per_clip.csv")
     index = {(row["scene"], row["method"], int(row["budget_per_group"])): row for row in rows}
     for budget in (32, 128, 256):
         fig, axes = plt.subplots(len(crops), len(choices) + 1, figsize=(12, 7), layout="constrained")
-        for column, (scene, (x, y)) in zip(axes, crops.items(), strict=True):
-            entries = [(scene, f"images/{scene}/source.png")]
-            for method in choices:
+        for panels, (scene, (x, y)) in zip(axes, crops.items(), strict=True):
+            entries = [(f"Source · {scene}", f"images/{scene}/source.png")]
+            for method, name in choices:
                 row = index[scene, method, budget]
-                name = method.replace("_", " ")
-                label = f"{name}\n{float(row['mbps']):.2f} Mbps · LPIPS {float(row['lpips']):.3f}"
+                rate = f"{float(row['mbps']):.2f} Mbps"
+                if row.get("rate_gap_pct"):
+                    rate += f" ({float(row['rate_gap_pct']):+.1f}%)"
+                label = f"{name}\n{rate}\nLPIPS {float(row['lpips']):.3f}"
                 entries.append((label, row["image_path"]))
-            for ax, (label, path) in zip(column, entries, strict=True):
+            for ax, (label, path) in zip(panels, entries, strict=True):
                 with Image.open(evidence / path) as img:
                     ax.imshow(img.crop((x, y, x + 448, y + 252)))
                 ax.set_title(label, fontsize=7)
                 ax.set_axis_off()
-        fig.suptitle(f"AdapTok token budget {budget} per group and closest measured physical bitrates")
+        fig.suptitle(f"{budget} AdapTok indices per group at fixed width and the closest codec bitrates")
         save_figure(fig, folder, f"adaptok_K{budget}_comparison", formats)
 
 
