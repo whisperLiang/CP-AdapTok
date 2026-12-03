@@ -1,21 +1,20 @@
-"""Train-only DREC activation range calibration and canonical table generator.
-
-Reads ONLY prepared Train/calibration clips (never Validation or Test), performs
-zero gradient/weight updates, records max(|x|) across all DREC tensor boundaries
-for QP in {0, 16, 32, 48, 63}, and writes `drec_spec_v1.json`.
-"""
+"""Calibrate DREC on audited Train holdouts and seal both PHT-Tok checkpoints."""
 
 from __future__ import annotations
 
 import argparse
 import math
-import os
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
 
+from common.inputs import inputs, setup
+from common.paths import ROOT
+from experiments.pht_tok.checkpoints import directory_lock, verify_base_weights
+from pht_tok.artifacts import write_json
+from pht_tok.config import CHECKPOINT_FILENAMES, official_video_filename
 from pht_tok.drec.spec import DrecModelSpec, DrecSpec, save_drec_spec
 from pht_tok.drec.tables import (
     INT16_MAX,
@@ -32,7 +31,7 @@ from third_party.DCVC.src.models.video_model_ld import DMC as LD
 from third_party.DCVC.src.utils.common import ModelStructure, get_state_dict
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr
 
-TRAIN_CLIPS = ("car-turn", "mallard-fly", "surf", "train")
+CALIBRATION_FRAMES = 17
 CALIBRATION_QPS = (0, 16, 32, 48, 63)
 HEADROOM = 4.0
 MIN_BITS = 4
@@ -102,7 +101,7 @@ def _pad_multiple(x: torch.Tensor, mult: int) -> torch.Tensor:
 
 def _calibrate_intra(
     intra_path: Path, clips: list[np.ndarray], device: str
-) -> tuple[DrecModelSpec, np.ndarray, np.ndarray]:
+) -> DrecModelSpec:
     model = DMCI()
     sd = _load_ckpt_into(model, intra_path)
     z_cdf, z_len = canonical_bit_estimator_cdf(
@@ -169,7 +168,7 @@ def _calibrate_intra(
         activation_bits=act_bits,
         observed_max={k: round(v, 6) for k, v in sorted(rec.peaks.items())},
     )
-    return spec, z_cdf, z_len
+    return spec
 
 
 def _run_ld_step(model: Any, yuv: torch.Tensor, qp: int, reset: bool, rec: RangeRecorder) -> None:
@@ -300,7 +299,7 @@ def _run_hts_step(model: Any, yuv: torch.Tensor, qp: int, reset: bool, rec: Rang
 
 def _calibrate_video(
     kind: str, video_path: Path, clips: list[np.ndarray], device: str
-) -> tuple[DrecModelSpec, np.ndarray, np.ndarray]:
+) -> DrecModelSpec:
     is_ld = kind.endswith("ld")
     model = LD() if is_ld else HT(ModelStructure("hts"))
     sd = _load_ckpt_into(model, video_path)
@@ -361,93 +360,93 @@ def _calibrate_video(
         activation_bits=act_bits,
         observed_max={k: round(v, 6) for k, v in sorted(rec.peaks.items())},
     )
-    return spec, z_cdf, z_len
+    return spec
 
 
-def _require_path(value: Path | None, env_name: str, label: str) -> Path:
-    if value is not None:
-        return value.expanduser().resolve()
-    env_val = os.environ.get(env_name)
-    if env_val:
-        return Path(env_val).expanduser().resolve()
-    raise SystemExit(f"provide {label} via CLI flag or {env_name}")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, required=True, help="Prepared Train calibration clips directory")
-    parser.add_argument("--official-dir", type=Path, default=None, help="Official DCVC-UF checkpoint directory")
-    parser.add_argument("--ordered-dir", type=Path, default=None, help="Ordered A3/A4 checkpoints parent directory")
-    parser.add_argument("--spec-out", type=Path, required=True)
-    parser.add_argument("--tables-out", type=Path, default=None)
-    parser.add_argument("--device", default="cuda:0")
-    args = parser.parse_args()
-
-    official_dir = _require_path(args.official_dir, "PHT_WEIGHTS", "--official-dir")
-    ordered_dir = _require_path(args.ordered_dir, "PHT_CKPT_ROOT", "--ordered-dir")
-    clips = [np.array(np.load(args.data_dir / name / "frames.npy", mmap_mode="r")[:17]) for name in TRAIN_CLIPS]
-
-    g_cdf, g_len = canonical_gaussian_cdf()
-    wsilu = wsilu_lut_q2_13()
-    scale_luts = {str(bits): scale_lut_u8(bits) for bits in range(MIN_BITS, MAX_BITS + 1)}
-
-    models: dict[str, DrecModelSpec] = {}
-    npz_arrays: dict[str, np.ndarray] = {
-        "gaussian_cdf": g_cdf,
-        "gaussian_lengths": g_len,
-        "wsilu_lut_q2_13": wsilu,
-        **{f"scale_lut_b{b}": arr for b, arr in scale_luts.items()},
+def calibration_inputs() -> tuple[list[np.ndarray], dict]:
+    reader, plans = inputs()
+    holdouts = plans["calibration"]
+    clips = [torch.stack([
+        reader.read(clip.split, clip.video, clip.start + index) for index in range(CALIBRATION_FRAMES)
+    ]).numpy() for clip in holdouts]
+    if reader.counts != {"train": len(holdouts) * CALIBRATION_FRAMES, "validation": 0, "test": 0}:
+        raise RuntimeError(f"unexpected DREC calibration reads: {reader.counts}")
+    audit = {
+        "clips": [{"source": clip.video, "start": clip.start, "frames": CALIBRATION_FRAMES} for clip in holdouts],
+        "dataset_sha256": reader.hashes,
+        "qps": list(CALIBRATION_QPS),
+        "train_pixel_reads": reader.counts["train"],
+        "validation_pixel_reads": reader.counts["validation"],
+        "test_pixel_reads": reader.counts["test"],
+        "optimizer_updates": 0,
     }
+    return clips, audit
 
-    intra_spec, iz_cdf, iz_len = _calibrate_intra(official_dir / "cvpr2026_image.pth.tar", clips, args.device)
-    models[intra_spec.checkpoint_sha256] = intra_spec
-    npz_arrays[f"z_cdf_{intra_spec.checkpoint_sha256[:12]}"] = iz_cdf
-    npz_arrays[f"z_len_{intra_spec.checkpoint_sha256[:12]}"] = iz_len
 
-    video_targets: list[tuple[str, Path]] = [
-        ("official_ld", official_dir / "cvpr2026_video_ld.pth.tar"),
-        ("official_hts", official_dir / "cvpr2026_video_hts.pth.tar"),
-        ("a3_ld", ordered_dir / "a3/cvpr2026_video_ld.pth.tar"),
-        ("a3_hts", ordered_dir / "a3/cvpr2026_video_hts.pth.tar"),
-    ]
-    for label in ("a4",):
-        for bname in ("ld", "hts"):
-            candidate = ordered_dir / label / f"cvpr2026_video_{bname}.pth.tar"
-            if candidate.is_file():
-                video_targets.append((f"{label}_{bname}", candidate))
+def checkpoint_record(path: Path) -> dict:
+    if not path.is_file():
+        raise ValueError(f"{path}: checkpoint file is missing")
+    return {"filename": path.name, "bytes": path.stat().st_size, "sha256": sha256_file(path)}
 
-    for kind, ckpt_path in video_targets:
-        spec, z_cdf, z_len = _calibrate_video(kind, ckpt_path, clips, args.device)
-        models[spec.checkpoint_sha256] = spec
-        npz_arrays[f"z_cdf_{spec.checkpoint_sha256[:12]}"] = z_cdf
-        npz_arrays[f"z_len_{spec.checkpoint_sha256[:12]}"] = z_len
-        print(f"[calibrated] {kind} ({spec.checkpoint_sha256[:12]}): {len(spec.activation_bits)} tensors")
 
-    full_spec = DrecSpec(
+def calibration_spec(weights: Path, base_weights: Path, device: str) -> DrecSpec:
+    clips, audit = calibration_inputs()
+    records = [_calibrate_intra(weights / CHECKPOINT_FILENAMES["image"], clips, device)]
+    for backend in ("ld", "hts"):
+        for kind, path in (
+            (f"official_{backend}", base_weights / official_video_filename(backend)),
+            (f"pht_tok_{backend}", weights / CHECKPOINT_FILENAMES[backend]),
+        ):
+            spec = _calibrate_video(kind, path, clips, device)
+            records.append(spec)
+            print(f"Calibrated {kind} ({spec.checkpoint_sha256[:12]})", flush=True)
+    g_cdf, g_len = canonical_gaussian_cdf()
+    return DrecSpec(
         version="drec-v1",
         headroom_multiplier=HEADROOM,
         min_frac_bits=MIN_BITS,
         max_frac_bits=MAX_BITS,
-        wsilu_lut_sha256=tensor_bytes_sha256(wsilu),
+        wsilu_lut_sha256=tensor_bytes_sha256(wsilu_lut_q2_13()),
         gaussian_cdf_sha256=tensor_bytes_sha256(g_cdf),
         gaussian_lengths_sha256=tensor_bytes_sha256(g_len),
-        scale_lut_sha256={b: tensor_bytes_sha256(arr) for b, arr in scale_luts.items()},
-        calibration_audit={
-            "train_clips": list(TRAIN_CLIPS),
-            "qps": list(CALIBRATION_QPS),
-            "train_frames_per_clip": 17,
-            "validation_pixel_reads": 0,
-            "test_pixel_reads": 0,
-            "optimizer_updates": 0,
-        },
-        models=models,
+        scale_lut_sha256={str(bits): tensor_bytes_sha256(scale_lut_u8(bits))
+                          for bits in range(MIN_BITS, MAX_BITS + 1)},
+        calibration_audit=audit,
+        models={record.checkpoint_sha256: record for record in records},
         spec_sha256="",
     )
-    digest = save_drec_spec(full_spec, args.spec_out)
-    if args.tables_out is not None:
-        args.tables_out.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(args.tables_out, **npz_arrays)  # type: ignore[arg-type]
-    print(f"Wrote {args.spec_out} (sha256={digest[:16]}...)")
+
+
+def seal(weights: Path, base_weights: Path, *, package: Path = ROOT / "pht_tok", device: str = "cuda") -> dict:
+    if not weights.is_dir() or not package.is_dir() or package.samefile(weights):
+        raise ValueError("provide distinct trained weights and package directories")
+    with directory_lock(package), directory_lock(weights):
+        records = {role: checkpoint_record(weights / filename) for role, filename in CHECKPOINT_FILENAMES.items()}
+        base = verify_base_weights(base_weights, "image", "ld", "hts")
+        if records["image"]["sha256"] != base["image"]:
+            raise ValueError(f"{weights / CHECKPOINT_FILENAMES['image']}: SHA256 mismatch for official intra weights")
+        spec = calibration_spec(weights, base_weights, device)
+        expected = {"intra": base["image"]} | {f"pht_tok_{role}": records[role]["sha256"] for role in ("ld", "hts")}
+        expected.update({f"official_{role}": base[role] for role in ("ld", "hts")})
+        if {item.kind: digest for digest, item in spec.models.items()} != expected:
+            raise ValueError("DREC calibration identity differs from the checkpoint files")
+        manifest = {"schema_version": 1, "method": "PHT-Tok", "sealed": True, "files": records}
+        digest = save_drec_spec(spec, package / "drec_spec_v1.json")
+        write_json(weights / "manifest.json", manifest)
+        write_json(package / "manifest.json", manifest)
+        print(f"Sealed {weights} (DREC spec SHA256 {digest})", flush=True)
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--weights", type=Path, required=True, help="Trained PHT-Tok bundle")
+    parser.add_argument("--base-weights", type=Path, required=True, help="Official DCVC-UF checkpoints")
+    args = parser.parse_args()
+    if not torch.cuda.is_available():
+        parser.error("DREC calibration requires CUDA")
+    setup()
+    seal(args.weights, args.base_weights)
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ import pytest
 import torch
 
 from pht_tok import PHTTok
-from pht_tok.api import centered_yuv
 from pht_tok.cli import input_clip, write_outputs
+from pht_tok.native.adapter import centered_yuv
 from pht_tok.native.units import Unit
 from pht_tok.official_adapter import require_centered_frames
 
@@ -56,71 +56,30 @@ def test_cli_reads_only_requested_frames_and_accounts_written_bytes(tmp_path, mo
     assert clip.shape == (1, 3, 8, 10) and fps == 30
     with pytest.raises(ValueError, match="positive"):
         input_clip(images, 0)
-    args = argparse.Namespace(output=tmp_path / "out", backend="ld", mode="progressive", benchmark=True)
+    args = argparse.Namespace(output=tmp_path / "out", backend="ld", precision="fp16", benchmark=True)
     write_outputs(args, fps, [(Unit(0, 1, 1, True, False), b"unit", (4,), 1, 2)])
     ledger = json.loads((args.output / "units.json").read_text())["units"]
     assert ledger[0]["bytes"] == len((args.output / ledger[0]["file"]).read_bytes()) == 4
     assert ledger[0]["encode_ms"] == 1 and ledger[0]["decode_ms"] == 2
 
 
-@pytest.mark.parametrize(("backend", "profile", "layers", "reference"), [
-    ("ld", "psnr", 8, 5), ("hts", "psnr", 16, 8),
-    ("ld", "perceptual", 8, 5), ("hts", "perceptual", 8, 4),
-])
-def test_profile_resolves_recommended_layers_and_reference(backend, profile, layers, reference):
-    from pht_tok.config import CodecConfig
-
-    default = CodecConfig(backend, profile=profile)
-    assert (default.mode.layers, default.reference_layers) == (layers, reference)
-    explicit = CodecConfig(backend, layers=16, reference_layers=1, profile=profile)
-    assert (explicit.mode.layers, explicit.reference_layers) == (16, 1)
-
-
-def test_explicit_profile_refuses_a_checkpoint_with_a_different_digest(tmp_path, monkeypatch):
-    from pht_tok.config import checkpoint_directory
-
-    monkeypatch.setattr("pht_tok.config.profile_hashes", lambda *_: {
-        "cvpr2026_image.pth.tar": "0" * 64, "cvpr2026_video_ld.pth.tar": "1" * 64,
-    })
-    (tmp_path / "cvpr2026_image.pth.tar").write_bytes(b"not the official intra weights")
-    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_image"):
-        checkpoint_directory(tmp_path, "ld", "psnr")
-
-
-def test_profiles_match_frozen_bundles_without_reading_research_manifest(monkeypatch):
-    from common.paths import ROOT
-    from pht_tok.config import profile_hashes
-
-    manifest = ROOT / "results/pht_tok/ordered/checkpoint_manifest.json"
-    research = json.loads(manifest.read_bytes())["bundles"]
-    original_open = Path.open
-
-    def open_without_research(path, *args, **kwargs):
-        if path == manifest:
-            raise AssertionError("production opened the research checkpoint manifest")
-        return original_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "open", open_without_research)
-    for profile, bundle in (("psnr", "a3"), ("perceptual", "a4")):
-        for backend in ("ld", "hts"):
-            expected = {name: research[bundle]["files"][name]["sha256"] for name in (
-                "cvpr2026_image.pth.tar", f"cvpr2026_video_{backend}.pth.tar",
-            )}
-            assert profile_hashes(backend, profile) == expected
-
-
-def test_verified_api_reads_each_checkpoint_once_and_detects_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sealed", (False, True))
+def test_api_reads_each_checkpoint_once_and_checks_manifest(tmp_path, monkeypatch, sealed):
     from hashlib import sha256
 
     contents = {
         "cvpr2026_image.pth.tar": b"test image checkpoint",
-        "cvpr2026_video_ld.pth.tar": b"test video checkpoint",
+        "pht_tok_ld.pth.tar": b"test video checkpoint",
     }
     for name, data in contents.items():
         (tmp_path / name).write_bytes(data)
-
-    expected = {name: sha256(data).hexdigest() for name, data in contents.items()}
-    monkeypatch.setattr("pht_tok.config.profile_hashes", lambda *_: expected)
+    files = {
+        role: {"filename": name, "sha256": sha256(data).hexdigest()}
+        for role, (name, data) in zip(("image", "ld"), contents.items(), strict=True)
+    }
+    if not sealed:
+        files["ld"]["sha256"] = None
+    monkeypatch.setattr("pht_tok.config.load_manifest", lambda: {"sealed": sealed, "files": files})
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "Stream", lambda **_: None)
     opened = []
@@ -132,12 +91,30 @@ def test_verified_api_reads_each_checkpoint_once_and_detects_changes(tmp_path, m
         return original_open(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", track_weights)
-    codec = PHTTok("ld", tmp_path, profile="psnr")
+    codec = PHTTok("ld", tmp_path)
     assert codec.model_id == sha256(b"PHT2/LD/cbdae87a/0.15" + b"".join(contents.values())).digest()[:8]
     assert opened == list(contents)
-    (tmp_path / "cvpr2026_video_ld.pth.tar").write_bytes(b"different video checkpoint")
-    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_video_ld"):
-        PHTTok("ld", tmp_path, profile="psnr")
-    (tmp_path / "cvpr2026_video_ld.pth.tar").unlink()
-    with pytest.raises(ValueError, match=r"checkpoint profile psnr.*cvpr2026_video_ld"):
-        PHTTok("ld", tmp_path, profile="psnr")
+    (tmp_path / "pht_tok_ld.pth.tar").write_bytes(b"different video checkpoint")
+    if sealed:
+        with pytest.raises(ValueError, match=r"pht_tok_ld.*SHA256 mismatch"):
+            PHTTok("ld", tmp_path)
+    else:
+        assert PHTTok("ld", tmp_path).model_id != codec.model_id
+    (tmp_path / "pht_tok_ld.pth.tar").unlink()
+    with pytest.raises(ValueError, match=r"pht_tok_ld.*missing"):
+        PHTTok("ld", tmp_path)
+    (tmp_path / "cvpr2026_image.pth.tar").write_bytes(b"changed image")
+    with pytest.raises(ValueError, match=r"cvpr2026_image.*SHA256 mismatch"):
+        PHTTok("ld", tmp_path)
+
+
+def test_packaged_manifest_rejects_null_sealed_digest(tmp_path, monkeypatch):
+    from pht_tok.config import load_manifest
+
+    manifest = load_manifest()
+    manifest["sealed"] = True
+    manifest["files"]["ld"]["sha256"] = None
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr("pht_tok.config.files", lambda _: tmp_path)
+    with pytest.raises(ValueError, match="ld.*SHA256"):
+        load_manifest()

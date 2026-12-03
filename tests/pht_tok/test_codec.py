@@ -6,6 +6,7 @@ import torch
 
 from pht_tok.bitstream import Mode
 from pht_tok.codec import MissingReference, PHTDecoder, PHTEncoder, assemble
+from pht_tok.config import official_video_filename
 from pht_tok.native.adapter import NativeNetworks
 from third_party.DCVC.src.utils.common import set_torch_env
 
@@ -19,8 +20,8 @@ def peers():
         pytest.skip("requires native extensions and official checkpoints")
     set_torch_env()
     with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
-        tx = PHTEncoder(NativeNetworks(Path(weights), "hts", 0.15), b"test-id!")
-        rx = PHTDecoder(NativeNetworks(Path(weights), "hts", 0.15), b"test-id!")
+        tx = PHTEncoder(NativeNetworks(Path(weights), "hts", 0.15, video_filename=official_video_filename("hts")), b"test-id!")
+        rx = PHTDecoder(NativeNetworks(Path(weights), "hts", 0.15, video_filename=official_video_filename("hts")), b"test-id!")
         frames = torch.rand((17, 3, 80, 96), dtype=torch.float16, device="cuda",
                             generator=torch.Generator("cuda").manual_seed(19)) - 0.5
         yield tx, rx, frames

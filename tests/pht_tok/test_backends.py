@@ -6,6 +6,7 @@ import torch
 
 from pht_tok.bitstream import HEADER_BYTES, CorruptStream, Mode
 from pht_tok.codec import MissingReference, PHTDecoder, PHTEncoder, assemble
+from pht_tok.config import official_video_filename
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.wire import BaseFrame, FrameInfo
 from third_party.DCVC.src.utils.common import set_torch_env
@@ -43,9 +44,9 @@ def peers(request):
     weight_dir = Path(weights)
     set_torch_env()
     with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
-        tx = PHTEncoder(NativeNetworks(weight_dir, name, 0.15), b"test-id!", backend=name)
-        rx = PHTDecoder(NativeNetworks(weight_dir, name, 0.15), b"test-id!", backend=name)
-        stock = NativeNetworks(weight_dir, name, 0.15)
+        tx = PHTEncoder(NativeNetworks(weight_dir, name, 0.15, video_filename=official_video_filename(name)), b"test-id!", backend=name)
+        rx = PHTDecoder(NativeNetworks(weight_dir, name, 0.15, video_filename=official_video_filename(name)), b"test-id!", backend=name)
+        stock = NativeNetworks(weight_dir, name, 0.15, video_filename=official_video_filename(name))
         rng = torch.Generator("cuda").manual_seed(29)
         frames = torch.rand((1 + 4 * delay, 3, 80, 96), dtype=torch.float16, device="cuda", generator=rng) - 0.5
         yield tx, rx, stock, frames, mode, delay
@@ -139,11 +140,12 @@ def test_modified_reference_is_rejected_and_an_i_frame_recovers(peers):
     assert tx.key == rx.key
 
 
-def test_public_api_encodes_and_reconstructs_native_rgb(peers):
+def test_public_api_encodes_and_reconstructs_native_rgb(peers, tmp_path, synthetic_bundle):
     from pht_tok import PHTTok
 
     sender, _, _, frames, mode, delay = peers
-    codec = PHTTok(sender.backend, Path(os.environ["PHT_WEIGHTS"]), layers=mode.layers, reference_layers=1)
+    weights = synthetic_bundle(tmp_path, Path(os.environ["PHT_WEIGHTS"]), sender.backend)
+    codec = PHTTok(sender.backend, weights, layers=mode.layers, reference_layers=1)
     rgb = (frames.float() + 0.5).mul(255).byte().cpu()
     anchor = codec.encode(rgb[:1], qp=32)
     assert codec.decode(anchor.data).frames.shape == (1, 3, *frames.shape[-2:])

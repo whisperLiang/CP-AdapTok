@@ -1,21 +1,24 @@
-"""Verify DREC CUDA operators (bit-exact vs CPU int64) and unified PHTTok smoke/stress tests."""
+"""Verify DREC CUDA operators and bit-exact PHT-Tok peers."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import sys
-import time
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
 
-from pht_tok import PHTTok
-from pht_tok.config import NATIVE_FRAMES
+from pht_tok import Chunk, PHTTok
+from pht_tok.artifacts import write_json
+from pht_tok.codec import flat_nhwc
+from pht_tok.config import NATIVE_FRAMES, QP_RANGE
 from pht_tok.drec.tables import scale_lut_u8, wsilu_lut_q2_13
+from pht_tok.integrity import tensor_digest
+from pht_tok.native.units import NativeSchedule
+from third_party.DCVC.src.utils.common import set_torch_env
 
 
 def _saturate_i16(x: np.ndarray) -> np.ndarray:
@@ -211,190 +214,96 @@ def verify_operators() -> dict[str, Any]:
     }
 
 
-def _psnr(ref_u8: np.ndarray, rec_f32: np.ndarray) -> float:
-    ref_f = ref_u8.astype(np.float64) / 255.0
-    mse = float(np.mean((ref_f - rec_f32.astype(np.float64)) ** 2))
-    return 99.0 if mse <= 1e-12 else float(10.0 * np.log10(1.0 / mse))
+def encoded_symbols(tx: PHTTok) -> tuple[torch.Tensor, torch.Tensor]:
+    assert tx.tx is not None
+    z, y, _, keep = tx.tx.adapter.proxy.pht_symbols(True)
+    return z, flat_nhwc(y) * keep
 
 
-def _unit_slices(n_frames: int, unit_frames: int) -> list[tuple[int, int]]:
-    slices: list[tuple[int, int]] = []
-    idx = 0
-    while idx < n_frames:
-        step = 1 if idx == 0 else min(unit_frames, n_frames - idx)
-        slices.append((idx, idx + step))
-        idx += step
-    return slices
+def decoded_symbols(rx: PHTTok) -> tuple[torch.Tensor, torch.Tensor]:
+    assert rx.rx is not None and rx.rx.session is not None
+    z = rx.rx.adapter.proxy.pht_symbols(False)[0]
+    return z, flat_nhwc(rx.rx.session.residuals())
 
 
-def run_smoke(
-    prepared: Path,
-    official_ckpt: Path | None,
-    a3_ckpt: Path | None,
-    *,
-    a4_ckpt: Path | None = None,
-    qp: int = 32,
-    fixed_qp: bool = False,
-) -> dict[str, Any]:
-    raw = np.load(prepared / "frames.npy")
-    frames_tchw = np.ascontiguousarray(raw.transpose(0, 3, 1, 2) if (raw.ndim == 4 and raw.shape[-1] == 3 and raw.shape[1] != 3) else raw)
-    if frames_tchw.dtype != np.uint8:
-        frames_tchw = np.clip(np.round(frames_tchw * 255.0), 0, 255).astype(np.uint8)
-    video = torch.from_numpy(frames_tchw)
-    n_frames = int(frames_tchw.shape[0])
-
-    cases: list[tuple[str, str, str, str, str, Path]] = []
-    if official_ckpt is not None:
-        cases.extend([
-            ("native_ld_official_drec", "ld", "native", "drec", "official", official_ckpt),
-            ("native_hts_official_drec", "hts", "native", "drec", "official", official_ckpt),
-        ])
-    if a3_ckpt is not None:
-        cases.extend([
-            ("native_ld_a3_drec", "ld", "native", "drec", "psnr", a3_ckpt),
-            ("native_hts_a3_drec", "hts", "native", "drec", "psnr", a3_ckpt),
-            ("pht_ld_a3_fp16", "ld", "progressive", "fp16", "psnr", a3_ckpt),
-            ("pht_ld_a3_drec", "ld", "progressive", "drec", "psnr", a3_ckpt),
-            ("pht_hts_a3_fp16", "hts", "progressive", "fp16", "psnr", a3_ckpt),
-            ("pht_hts_a3_drec", "hts", "progressive", "drec", "psnr", a3_ckpt),
-        ])
-    if a4_ckpt is not None and a4_ckpt.is_dir():
-        cases.extend([
-            ("pht_ld_a4_drec", "ld", "progressive", "drec", "perceptual", a4_ckpt),
-            ("pht_hts_a4_drec", "hts", "progressive", "drec", "perceptual", a4_ckpt),
-        ])
-
-    results: dict[str, Any] = {"device": torch.cuda.get_device_name(0), "frames": n_frames, "qp": qp}
-    qps = [qp] if fixed_qp else [qp, min(63, qp + 16), max(0, qp - 16), 63]
-
-    for name, backend, mode, precision, profile, ckpt in cases:
-        tx = PHTTok(backend=backend, mode=mode, precision=precision, profile=profile, checkpoint=ckpt)
-        slices = _unit_slices(n_frames, NATIVE_FRAMES[backend])
-
-        for w_idx, (s, e) in enumerate(slices[: min(5, len(slices))]):
-            tx.encode(video[s:e], qp=qps[w_idx % len(qps)] if w_idx > 0 else qp)
-        tx.reset()
-        torch.cuda.synchronize()
-
-        packets, enc_refs = [], []
-        t0 = time.perf_counter()
-        for idx, (s, e) in enumerate(slices):
-            pkt = tx.encode(video[s:e], qp=qps[idx % len(qps)] if idx > 0 else qp)
-            packets.append((pkt, e - s))
-            enc_refs.append(tx.tx_reference_digest())
-        torch.cuda.synchronize()
-        enc_s = time.perf_counter() - t0
-        del tx
-        torch.cuda.empty_cache()
-
-        rx = PHTTok(backend=backend, mode=mode, precision=precision, profile=profile, checkpoint=ckpt)
-        for pkt, vf in packets[: min(5, len(packets))]:
-            rx.decode(pkt.data, valid_frames=vf)
-        rx.reset()
-        torch.cuda.synchronize()
-
-        dec_frames, dec_refs = [], []
-        t1 = time.perf_counter()
-        for pkt, vf in packets:
-            out = rx.decode(pkt.data, valid_frames=vf)
-            assert out.frames is not None
-            dec_frames.append(out.frames.detach().cpu().numpy().copy())
-            dec_refs.append(rx.rx_reference_digest())
-        torch.cuda.synchronize()
-        dec_s = time.perf_counter() - t1
-
-        if mode == "native":
-            rx.reset()
-            dec2_refs = []
-            for pkt, vf in packets:
-                rx.decode(pkt.data, render=False, valid_frames=vf)
-                dec2_refs.append(rx.rx_reference_digest())
-            ref_mismatches = sum(1 for a, b in zip(dec_refs, dec2_refs, strict=True) if a != b)
-        else:
-            ref_mismatches = sum(1 for a, b in zip(enc_refs, dec_refs, strict=True) if a != b)
-
-        stage_check = "n/a"
-        if mode == "progressive":
-            rx.reset()
-            p_mismatches = 0
-            for idx, (pkt, vf) in enumerate(packets):
-                prev_off = 0
-                ref_at_kref: str | None = None
-                req_ref = 1 if idx == 0 else rx.reference_layers
-                for st, end_off in enumerate(pkt.prefix_boundaries, 1):
-                    frag = pkt.data[prev_off:end_off]
-                    res = rx.decode(frag, new_unit=(st == 1), offset=prev_off, render=(st == len(pkt.prefix_boundaries)), valid_frames=vf)
-                    prev_off = end_off
-                    if st == req_ref:
-                        ref_at_kref = rx.rx_reference_digest()
-                    elif st > req_ref and ref_at_kref is not None and rx.rx_reference_digest() != ref_at_kref:
-                        p_mismatches += 1
-                    assert res.stage == st
-                if rx.rx_reference_digest() != enc_refs[idx]:
-                    p_mismatches += 1
-            stage_check = f"ok(mismatches={p_mismatches})"
-            assert p_mismatches == 0, f"{name}: progressive ref mismatches={p_mismatches}"
-
-        rec = np.concatenate(dec_frames, axis=0)
-        psnr_val = _psnr(frames_tchw[: rec.shape[0]], rec)
-        total_bytes = sum(len(pkt.data) for pkt, _ in packets)
-        bitstream_sha = hashlib.sha256(b"".join(pkt.data for pkt, _ in packets)).hexdigest()
-        assert ref_mismatches == 0, f"{name}: ref_mismatches={ref_mismatches}"
-        results[name] = {
-            "units": len(packets),
-            "total_bytes": total_bytes,
-            "psnr_db": round(psnr_val, 4),
-            "enc_fps": round(rec.shape[0] / enc_s, 2),
-            "dec_fps": round(rec.shape[0] / dec_s, 2),
-            "ref_mismatches": ref_mismatches,
-            "stage_check": stage_check,
-            "bitstream_sha256": bitstream_sha[:16],
-            "final_ref_sha256": dec_refs[-1] if dec_refs else "",
-        }
-        print(
-            f"[{name}] PSNR={psnr_val:.3f} dB | bytes={total_bytes} | "
-            f"enc={results[name]['enc_fps']} FPS | dec={results[name]['dec_fps']} FPS | "
-            f"ref_mismatch={ref_mismatches} | {stage_check}",
-            flush=True,
-        )
-        del rx
-        torch.cuda.empty_cache()
-    return results
+def fragment_decode(receiver: PHTTok, packet: Chunk, anchor: int):
+    previous = 0
+    for stage, end in enumerate(packet.prefix_boundaries, 1):
+        incomplete = receiver.decode(packet.data[previous:end - 1], new_unit=stage == 1, offset=previous, render=False)
+        if incomplete.stage != stage - 1:
+            raise AssertionError("incomplete entropy record advanced a DREC stage")
+        result = receiver.decode(packet.data[end - 1:end], new_unit=False, offset=end - 1,
+                                 render=end == len(packet.data))
+        if result.stage != stage or result.reference_committed != (stage >= anchor):
+            raise AssertionError("unexpected DREC prefix transition")
+        previous = end
+    return result
 
 
-def main() -> int:
+@torch.inference_mode()
+def verify_stream(weights: Path, backend: str, video: torch.Tensor, layers: int, qp: int) -> dict:
+    tx, repeat, rx, incremental = (PHTTok(backend, weights, precision="drec", layers=layers) for _ in range(4))
+    streams = hashlib.sha256()
+    symbols = hashlib.sha256()
+    references = hashlib.sha256()
+    interval = 2 * NATIVE_FRAMES[backend]
+    schedule = NativeSchedule(NATIVE_FRAMES[backend], gop_frames=1 + interval, reset_interval=interval)
+    units = 0
+    for unit in schedule.units(len(video)):
+        frames = video[unit.start:unit.start + unit.valid]
+        quantizer = (qp + 16 * units) % len(QP_RANGE)
+        packet = tx.encode(frames, qp=quantizer, intra=unit.intra, reset=unit.reset)
+        duplicate = repeat.encode(frames, qp=quantizer, intra=unit.intra, reset=unit.reset)
+        if packet.data != duplicate.data or packet.prefix_boundaries != duplicate.prefix_boundaries:
+            raise AssertionError(f"{backend} sessions emitted different access units")
+        anchor = 1 if unit.intra else tx.reference_layers
+        complete = rx.decode(packet.data)
+        fragmented = fragment_decode(incremental, packet, anchor)
+        assert complete.frames is not None and fragmented.frames is not None
+        torch.testing.assert_close(complete.frames, fragmented.frames, atol=0, rtol=0)
+        reference = tx.tx_reference_digest()
+        if reference != repeat.tx_reference_digest() or reference != rx.rx_reference_digest() or (
+            reference != incremental.rx_reference_digest()
+        ):
+            raise AssertionError(f"{backend} reference drift")
+        if not unit.intra:
+            expected = encoded_symbols(tx)
+            for observed in (encoded_symbols(repeat), decoded_symbols(rx), decoded_symbols(incremental)):
+                for a, b in zip(expected, observed, strict=True):
+                    torch.testing.assert_close(a, b, atol=0, rtol=0)
+            symbols.update(bytes.fromhex(tensor_digest(list(expected))))
+        streams.update(packet.data)
+        references.update(reference.encode())
+        units += 1
+    return {"units": units, "layers": layers, "references_match": True, "symbols_match": True,
+            "wire_sha256": streams.hexdigest(), "symbols_sha256": symbols.hexdigest(),
+            "reference_sha256": references.hexdigest()}
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ops", action="store_true")
-    parser.add_argument("--smoke", action="store_true")
-    parser.add_argument("--prepared", type=Path, default=None)
-    parser.add_argument("--official-ckpt", type=Path, default=None)
-    parser.add_argument("--a3-ckpt", type=Path, default=None)
-    parser.add_argument("--a4-ckpt", type=Path, default=None)
-    parser.add_argument("--qp", type=int, default=32)
-    parser.add_argument("--fixed-qp", action="store_true")
-    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--ops", action="store_true", help="run only the operator gate")
+    parser.add_argument("--weights", type=Path, help="run the peer gate on a sealed checkpoint bundle")
+    parser.add_argument("--layers", type=int, choices=(8, 16), default=8)
+    parser.add_argument("--qp", type=int, choices=QP_RANGE, default=32)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-
-    out: dict[str, Any] = {}
-    if args.ops or not args.smoke:
-        out["ops"] = verify_operators()
-        print("OPS PASS:", json.dumps(out["ops"]), flush=True)
-    if args.smoke:
-        if args.prepared is None:
-            parser.error("--prepared is required with --smoke")
-        out["smoke"] = run_smoke(
-            args.prepared,
-            args.official_ckpt,
-            args.a3_ckpt,
-            a4_ckpt=args.a4_ckpt,
-            qp=args.qp,
-            fixed_qp=args.fixed_qp,
-        )
+    if not torch.cuda.is_available():
+        parser.error("DREC verification requires CUDA")
+    out: dict[str, Any] = {"ops": verify_operators()}
+    print("DREC operators passed", flush=True)
+    if args.weights is not None and not args.ops:
+        set_torch_env()
+        video = torch.randint(0, 256, (35, 3, 80, 96), dtype=torch.uint8, generator=torch.Generator().manual_seed(2026))
+        out["peers"] = {}
+        for backend in NATIVE_FRAMES:
+            out["peers"][backend] = verify_stream(args.weights, backend, video, args.layers, args.qp)
+            print(f"DREC {backend}/{args.layers} peers passed", flush=True)
     if args.output is not None:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    return 0
+        write_json(args.output, out)
+    else:
+        print(json.dumps(out, indent=2))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

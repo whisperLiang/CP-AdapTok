@@ -21,3 +21,7 @@ target/
 *.so
 *.o
 *.pht
+
+weights/pht_tok/*
+!weights/pht_tok/manifest.json
+!weights/pht_tok/provenance_*.json

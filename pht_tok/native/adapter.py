@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor
 
-from pht_tok.config import checkpoint_filenames
+from pht_tok.config import CHECKPOINT_FILENAMES
 from pht_tok.integrity import sha256_file, tensor_digest
 from pht_tok.native.units import Unit, pad_indices
 from pht_tok.native.wire import BaseFrame, FrameInfo
@@ -100,6 +100,7 @@ class NativeNetworks:
         variant: str,
         skip_threshold: float,
         *,
+        video_filename: str | None = None,
         precision: str = "fp16",
         weight_hashes: tuple[str, str] | None = None,
         drec_spec: DrecSpec | None = None,
@@ -107,8 +108,8 @@ class NativeNetworks:
         if precision not in ("fp16", "drec"):
             raise ValueError("precision must be fp16 or drec")
         self.precision = precision
-        image_name, video_name = checkpoint_filenames(variant)
-        image_path, video_path = weights / image_name, weights / video_name
+        image_path = weights / CHECKPOINT_FILENAMES["image"]
+        video_path = weights / (CHECKPOINT_FILENAMES[variant] if video_filename is None else video_filename)
         self.intra = load_weights(DMCI(), image_path, skip_threshold)
         video = LD() if variant == "ld" else HT(ModelStructure(variant))
         self.video = load_weights(video, video_path, skip_threshold)

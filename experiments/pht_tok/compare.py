@@ -21,12 +21,14 @@ from experiments.pht_tok.replay import (
     Endpoints,
     Quality,
     Source,
-    experiment_checkpoint,
+    clone_frames,
+    committed_reference,
     load_cohort_sources,
+    native_cases,
     summarize_quality,
 )
 from pht_tok.bitstream import Chunk
-from pht_tok.config import QP_RANGE
+from pht_tok.config import NATIVE_FRAMES, QP_RANGE
 from third_party.DCVC.src.utils.common import set_torch_env
 from third_party.DCVC.src.utils.transforms import ycbcr2rgb
 
@@ -134,10 +136,22 @@ def baseline_rows(sources: list[Source], adapter: OfficialAdapter, quality: Qual
     return rows
 
 
-def encode_clip(ep: Endpoints, source: Source, qp: int) -> tuple[int, list[Chunk], str]:
+def encode_clip(ep: Endpoints, source: Source, qp: int) -> tuple[int, list, str]:
     ep.reset()
-    packets = [ep.encode_progressive(source, unit, qp) for unit in ep.case.units(len(source.rgb))]
-    return sum(len(packet.data) for packet in packets), packets, ep.tx.adapter.reference.digest()
+    units = ep.case.units(len(source.rgb))
+    if ep.case.mode is None:
+        physical = [ep.encode_native(source, unit, qp) for unit in units]
+        return sum(map(len, physical)), physical, ""
+    packets = [ep.encode_progressive(source, unit, qp) for unit in units]
+    return sum(len(packet.data) for packet in packets), packets, committed_reference(ep.tx).digest()
+
+
+def decode_native_clip(ep: Endpoints, source: Source, packets: list[bytes]) -> tuple[Tensor, int]:
+    ep.reset()
+    units = ep.case.units(len(source.rgb))
+    frames = [frame for unit, raw in zip(units, packets, strict=True)
+              for frame in clone_frames(ep.decode_native(unit, raw), unit, source)]
+    return ycbcr2rgb(torch.cat(frames).float() + 0.5), sum(map(len, packets))
 
 
 def decode_clip(ep: Endpoints, packets: list[Chunk], stages: tuple[int, ...],
@@ -162,12 +176,12 @@ def decode_clip(ep: Endpoints, packets: list[Chunk], stages: tuple[int, ...],
             frames[stage].extend(session.reconstruct())
             sizes[stage] += end
             offset = end
-    if ep.rx.adapter.reference.digest() != reference:
+    if committed_reference(ep.rx).digest() != reference:
         raise ValueError("sender and receiver references differ")
     return {stage: (ycbcr2rgb(torch.cat(frames[stage]).float() + 0.5), sizes[stage]) for stage in stages}
 
 
-def matched_qps(ep: Endpoints, source: Source, baseline: list[dict]) -> tuple[dict[int, tuple[int, list[Chunk], str]], list[int]]:
+def matched_qps(ep: Endpoints, source: Source, baseline: list[dict]) -> tuple[dict[int, tuple[int, list, str]], list[int]]:
     cache = {qp: encode_clip(ep, source, qp) for qp in (*QP_RANGE[::4], QP_RANGE[-1])}
 
     def closest(target: int) -> int:
@@ -184,14 +198,19 @@ def matched_qps(ep: Endpoints, source: Source, baseline: list[dict]) -> tuple[di
     return cache, [closest(row["rate_bytes"]) for row in baseline]
 
 
-def match_clip(ep: Endpoints, source: Source, method: str, layers: int, baseline: list[dict],
+def match_clip(ep: Endpoints, source: Source, baseline: list[dict],
                quality: Quality, output: Path) -> list[dict]:
     packets, selected = matched_qps(ep, source, baseline)
     scene = source.name.split(":")[-1]
     seconds = len(source.rgb) / source.fps
     decoded = {}
+    method = ep.case.name
     for qp, (total, stream, digest) in packets.items():
-        reconstruction, actual = decode_clip(ep, stream, (layers,), digest)[layers]
+        if ep.case.mode is None:
+            reconstruction, actual = decode_native_clip(ep, source, stream)
+        else:
+            layers = ep.case.mode.layers
+            reconstruction, actual = decode_clip(ep, stream, (layers,), digest)[layers]
         if actual != total:
             raise ValueError("Full rate differs from the complete encoded stream")
         decoded[qp] = {"qp": qp, "physical_bytes": total, "rate_bytes": total,
@@ -209,7 +228,7 @@ def match_clip(ep: Endpoints, source: Source, method: str, layers: int, baseline
     return rows
 
 
-def progressive_comparison(sources: list[Source], base_weights: Path, checkpoints: Path,
+def progressive_comparison(sources: list[Source], weights: Path,
                            quality: Quality, output: Path) -> list[dict]:
     rows = []
     qps = {"car-turn": (46, 42), "mallard-fly": (44, 39)}
@@ -218,13 +237,10 @@ def progressive_comparison(sources: list[Source], base_weights: Path, checkpoint
         if scene not in qps:
             continue
         hts_qp, ld_qp = qps[scene]
-        for label, backend, qp, stages in (
-            ("a0", "hts", hts_qp, (1, 4, 6, 8)), ("a4", "hts", hts_qp, (1, 4, 6, 8)),
-            ("a4", "ld", ld_qp, (1, 3, 5, 8)),
-        ):
-            method = f"{label}_{backend}"
-            weights = experiment_checkpoint(label, backend, base_weights, checkpoints)
-            ep = Endpoints(weights, Case.progressive(backend, 8))
+        for backend, qp, stages in (("hts", hts_qp, (1, 4, 6, 8)), ("ld", ld_qp, (1, 3, 5, 8))):
+            case = Case.progressive(backend)
+            method = case.name
+            ep = Endpoints(weights, case)
             _, packets, reference = encode_clip(ep, source, qp)
             for stage, (reconstructed, physical_bytes) in decode_clip(ep, packets, stages, reference).items():
                 rows.append({"method": method, "scene": scene, "qp": qp, "stage": stage,
@@ -235,7 +251,7 @@ def progressive_comparison(sources: list[Source], base_weights: Path, checkpoint
 
 
 @torch.inference_mode()
-def calibration_comparison(checkpoint: Path, base_weights: Path, checkpoints: Path, output: Path) -> None:
+def calibration_comparison(checkpoint: Path, base_weights: Path, weights: Path, output: Path) -> None:
     set_torch_env()
     setup(1)
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -247,17 +263,18 @@ def calibration_comparison(checkpoint: Path, base_weights: Path, checkpoints: Pa
         manifest = model.verify_unchanged()
         del model
         matched = []
-        for label, backend, layers in (("a0", "hts", 8), ("a3", "hts", 16), ("a4", "hts", 8),
-                                       ("a3", "ld", 8), ("a4", "ld", 8)):
-            weights = experiment_checkpoint(label, backend, base_weights, checkpoints)
-            ep = Endpoints(weights, Case.progressive(backend, layers))
-            for source in sources:
-                scene = source.name.split(":")[-1]
-                targets = [row for row in control if row["scene"] == scene]
-                matched.extend(match_clip(ep, source, f"{label}_{backend}", layers, targets, quality, output))
-            print(f"{label}_{backend}_L{layers}", flush=True)
-            del ep
-        progressive = progressive_comparison(sources, base_weights, checkpoints, quality, output)
+        for backend in NATIVE_FRAMES:
+            cases = [*native_cases(base_weights, weights, backend),
+                     (weights, Case.progressive(backend, method="pht_tok_full"))]
+            for directory, case in cases:
+                ep = Endpoints(directory, case)
+                for source in sources:
+                    scene = source.name.split(":")[-1]
+                    targets = [row for row in control if row["scene"] == scene]
+                    matched.extend(match_clip(ep, source, targets, quality, output))
+                print(case.name, flush=True)
+                del ep
+        progressive = progressive_comparison(sources, weights, quality, output)
 
     write_csv(output / "matched_per_clip.csv", control + matched)
     write_csv(output / "single_stream_progressive.csv", progressive)
@@ -285,12 +302,12 @@ def main() -> None:
         mode.add_argument("--checkpoint", type=Path, required=True)
         mode.add_argument("--output", type=Path, required=True)
     matching.add_argument("--base-weights", type=Path, required=True)
-    matching.add_argument("--ckpt-root", type=Path, required=True)
+    matching.add_argument("--weights", type=Path, required=True)
     args = parser.parse_args()
     if args.split == "validation":
         validation_control(args.checkpoint, args.output)
     else:
-        calibration_comparison(args.checkpoint, args.base_weights, args.ckpt_root, args.output)
+        calibration_comparison(args.checkpoint, args.base_weights, args.weights, args.output)
 
 
 if __name__ == "__main__":

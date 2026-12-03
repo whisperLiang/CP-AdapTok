@@ -18,11 +18,12 @@ from experiments.pht_tok.replay import (
     Endpoints,
     Quality,
     clone_frames,
+    committed_reference,
     exact_tuple,
-    experiment_checkpoint,
     load_cohort_sources,
+    native_cases,
 )
-from pht_tok.config import EVALUATION_QPS
+from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES
 from pht_tok.streaming import Observation, RateTrace, Transport, goodput_at, network_sizes, select_prefix
 from third_party.DCVC.src.utils.common import set_torch_env
 
@@ -43,16 +44,20 @@ def traces():
     }
 
 
-def calibration_sizes(weights, sources, backend):
-    ep = Endpoints(weights, Case(backend))
+def calibration_sizes(ep, sources):
     result = {}
     for qp in EVALUATION_QPS:
         sizes = {True: [], False: []}
         for source in sources:
             ep.reset()
             for unit in ep.case.units(len(source.rgb)):
-                raw = ep.encode_native(source, unit, qp)
-                sizes[unit.intra].append(network_sizes((len(raw),))[0])
+                if ep.case.mode is None:
+                    boundaries = (len(ep.encode_native(source, unit, qp)),)
+                else:
+                    packet = ep.encode_progressive(source, unit, qp)
+                    minimum = 1 if unit.intra else minimum_delivery_stage(ep.case)
+                    boundaries = packet.prefix_boundaries[:minimum]
+                sizes[unit.intra].append(network_sizes(boundaries)[-1])
         result[qp] = {kind: mean(values) for kind, values in sizes.items()}
     return result
 
@@ -62,9 +67,16 @@ def choose_qp(models, unit, budget):
 
 
 def display_score(frame_scores, done, source, unit):
-    ready = [(unit.start + i) / source.fps + PLAYOUT for i in range(unit.valid)]
-    shown = [row["psnr"] for row, deadline in zip(frame_scores, ready, strict=True) if done <= deadline]
-    return len(shown), sum(shown) - 20 * (unit.valid - len(shown))
+    deadlines = [(unit.start + i) / source.fps + PLAYOUT for i in range(unit.valid)]
+    shown = [row for row, deadline in zip(frame_scores, deadlines, strict=True) if done <= deadline]
+    dropped = unit.valid - len(shown)
+    return len(shown), sum(row["psnr"] for row in shown) - 20 * dropped, sum(row["lpips"] for row in shown)
+
+
+def minimum_delivery_stage(case: Case) -> int:
+    if case.mode is not None and case.method == "pht_tok_full":
+        return case.mode.layers
+    return case.reference
 
 
 def eligible(trace, starts, wire_sizes, decode_free, decode, deadline):
@@ -91,7 +103,7 @@ def oracle_prefix(ep, packet, source, unit, trace, link_ready, decoder_ready, de
     return max(zip(values, elig, strict=True), key=lambda pt: (pt[0], -pt[1]))[1]
 
 
-def session_replay(ep, method_label: str, source, trace, timing, models, quality, oracle: bool = False):
+def session_replay(ep, source, trace, timing, models, quality, oracle_quality=None):
     ep.reset()
     transport = Transport(trace, seed=272026, rtt_seconds=RTT)
     enc_seconds, dec_seconds = timing
@@ -117,10 +129,10 @@ def session_replay(ep, method_label: str, source, trace, timing, models, quality
         else:
             packet = ep.encode_progressive(source, unit, qp)
             boundaries = packet.prefix_boundaries
-            min_stage = 1 if unit.intra else ep.case.reference
-            if oracle:
+            min_stage = 1 if unit.intra else minimum_delivery_stage(ep.case)
+            if oracle_quality is not None:
                 stage = oracle_prefix(
-                    ep, packet, source, unit, trace, max(enc_free, transport.free), dec_free, dec_seconds, quality, min_stage
+                    ep, packet, source, unit, trace, max(enc_free, transport.free), dec_free, dec_seconds, oracle_quality, min_stage
                 )
             else:
                 stage = max(
@@ -140,12 +152,12 @@ def session_replay(ep, method_label: str, source, trace, timing, models, quality
             frames = clone_frames(ep.decode_native(unit, wire), unit, source)
         else:
             frames = ep.decode_progressive(wire[:boundaries[received - 1]])
-            exact_tuple(ep.tx.adapter.reference.tensors, ep.rx.adapter.reference.tensors, "network reference state")
+            exact_tuple(committed_reference(ep.tx).tensors, committed_reference(ep.rx).tensors, "network reference state")
         original = source.rgb[unit.start:unit.start + unit.valid]
-        shown, score = display_score(quality.score(original, frames), dec_free, source, unit)
+        shown, score, lpips = display_score(quality.score(original, frames), dec_free, source, unit)
         rows.append({
             "source": source.name,
-            "method": method_label + ("_oracle" if oracle else ""),
+            "method": ep.case.name if oracle_quality is None else ep.case.name.replace("pht_tok_", "pht_tok_oracle_", 1),
             "start": unit.start,
             "frames": unit.valid,
             "qp": qp,
@@ -155,13 +167,14 @@ def session_replay(ep, method_label: str, source, trace, timing, models, quality
             "stage_sent": len(boundaries),
             "stage_decoded": received,
             "payload_bytes": len(wire),
-            "reference_bytes": boundaries[min_stage - 1],
+            "reference_bytes": boundaries[ep.case.reference - 1] if ep.case.mode and not unit.intra else boundaries[0],
             "wire_bytes": delivery.bytes_sent,
             "received_wire_bytes": delivery.bytes_received,
             "late_wire_bytes": delivery.bytes_sent - delivery.received_by(deadline),
             "feedback_bytes": FEEDBACK_BYTES,
             "on_time_frames": shown,
             "penalized_psnr_sum": score,
+            "shown_lpips_sum": lpips,
         })
         observations.append(delivery.observation)
         forecast_free = max(enc_free, forecast_free) + delivery.bytes_sent * 8 / estimate
@@ -172,6 +185,7 @@ def summarize(rows):
     frames = sum(r["frames"] for r in rows)
     shown = sum(r["on_time_frames"] for r in rows)
     return {"frames": frames, "on_time_frames": shown, "on_time_fraction": shown / frames,
+            "on_time_lpips": sum(r["shown_lpips_sum"] for r in rows) / shown if shown else None,
             "drop_penalized_psnr_db": sum(r["penalized_psnr_sum"] for r in rows) / frames,
             **{key: sum(r[key] for r in rows) for key in
                ("payload_bytes", "wire_bytes", "received_wire_bytes", "feedback_bytes", "late_wire_bytes", "reference_bytes")}}
@@ -182,11 +196,12 @@ def paired_video_intervals(rows: list[dict], source_names: list[str]) -> dict:
     for row in rows:
         by_video[row["method"], row["source"]].append(row)
     result = {}
-    for backend in ("hts", "ld"):
-        native = f"native_{backend}"
+    for backend in NATIVE_FRAMES:
+        native = Case(backend).name
         controls = [summarize(by_video[native, name])["drop_penalized_psnr_db"] for name in source_names]
-        for suffix in ("", "_oracle"):
-            method = f"a3_{backend}_L16{suffix}"
+        methods = sorted({case for case, _ in by_video if case != native and
+                          (case.endswith(f"_{backend}") or f"_{backend}_L" in case)})
+        for method in methods:
             scores = [summarize(by_video[method, name])["drop_penalized_psnr_db"] for name in source_names]
             values = [score - control for score, control in zip(scores, controls, strict=True)]
             draws = np.random.default_rng(272026).choice(values, (10000, len(values)), replace=True).mean(axis=1)
@@ -199,44 +214,41 @@ def paired_video_intervals(rows: list[dict], source_names: list[str]) -> dict:
 
 
 @torch.inference_mode()
-def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path, timing_table: Path) -> dict:
+def run_dynamic_network_suite(base_weights: Path, weights: Path, out_dir: Path, timing_table: Path, layers: int) -> dict:
     with timing_table.open(newline="") as f:
         profiles = {r["method"]: r for r in csv.DictReader(f) if r.get("encode_ms_p50")}
     validate, reads = load_cohort_sources("validation")
     train_cal, train_reads = load_cohort_sources("calibration")
-    quality = Quality(perceptual=False)
-
-    models = {b: calibration_sizes(base_weights, train_cal[:2], b) for b in ("hts", "ld")}
-    endpoints: list[tuple[str, Endpoints]] = []
-    for backend in ("hts", "ld"):
-        endpoints.append((f"native_{backend}", Endpoints(base_weights, Case(backend))))
-        for label, layers in (("a0", 8), ("a3", 8), ("a3", 16)):
-            weights = experiment_checkpoint(label, backend, base_weights, ckpt_root)
-            endpoints.append((f"{label}_{backend}_L{layers}", Endpoints(weights, Case.progressive(backend, layers))))
-
+    quality = Quality(metrics=("lpips",))
+    oracle_quality = Quality(perceptual=False)
+    scenarios = traces()
+    detail: dict[str, list[dict[str, Any]]] = {name: [] for name in scenarios}
+    for backend in NATIVE_FRAMES:
+        specs = [*native_cases(base_weights, weights, backend),
+                 (weights, Case.progressive(backend, layers, method="pht_tok_full")),
+                 (weights, Case.progressive(backend, layers))]
+        for directory, case in specs:
+            ep = Endpoints(directory, case)
+            row = profiles[case.name]
+            if (row["intra_sha256"], row["video_sha256"]) != ep.weight_hashes:
+                raise ValueError(f"runtime measurements for {case.name} came from different checkpoints")
+            timing = float(row["encode_ms_p50"]) / 1000, float(row["decode_ms_p50"]) / 1000
+            models = calibration_sizes(ep, train_cal[:2])
+            for scenario, trace in scenarios.items():
+                for score in (None, oracle_quality) if case.method == "pht_tok" else (None,):
+                    for source in validate:
+                        detail[scenario].extend(session_replay(ep, source, trace, timing, models, quality, score))
+            del ep
+            print(f"Dynamic replay {case.name} complete", flush=True)
 
     aggregate: list[dict[str, Any]] = []
-    details: list[dict[str, Any]] = []
-    intervals: dict[str, dict] = {}
-    sources_names = sorted({s.name for s in validate})
-
-    scenarios = traces()
-    for scenario, trace in scenarios.items():
-        scen_rows = []
-        for label, ep in endpoints:
-            timings = tuple(float(profiles[label][f"{side}_ms_p50"]) / 1000.0 for side in ("encode", "decode"))
-            for oracle in ((False, True) if ep.case.mode is not None else (False,)):
-                recs = [
-                    r
-                    for s in validate
-                    for r in session_replay(ep, label, s, trace, timings, models[ep.case.backend], quality, oracle)
-                ]
-                scen_rows.extend(recs)
-                aggregate.append({"trace": scenario, "method": recs[0]["method"], **summarize(recs)})
-        details.extend({"trace": scenario, **r} for r in scen_rows)
-
-        intervals[scenario] = paired_video_intervals(scen_rows, sources_names)
-        print(f"[Dynamic Network] {scenario} complete", flush=True)
+    intervals = {}
+    source_names = sorted({s.name for s in validate})
+    for scenario, rows in detail.items():
+        for method in sorted({row["method"] for row in rows}):
+            aggregate.append({"trace": scenario, "method": method,
+                              **summarize([row for row in rows if row["method"] == method])})
+        intervals[scenario] = paired_video_intervals(rows, source_names)
 
     write_csv(out_dir / "dynamic_network.csv", aggregate)
     evidence = {
@@ -247,7 +259,10 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
         "playout_s": PLAYOUT,
         "rtt_s": RTT,
         "feedback_bytes_per_unit": FEEDBACK_BYTES,
-        "units": details,
+        "units": [{"trace": scenario, **row} for scenario, rows in detail.items() for row in rows],
+        "layers": layers,
+        "online_lpips_denominator": "frames presented by their deadlines",
+        "missing_frame_psnr_db": -20,
     }
     write_json(out_dir / "dynamic_evidence.json", evidence)
     return evidence
@@ -256,13 +271,14 @@ def run_dynamic_network_suite(base_weights: Path, ckpt_root: Path, out_dir: Path
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-weights", type=Path, required=True)
-    parser.add_argument("--ckpt-root", type=Path, required=True)
+    parser.add_argument("--weights", type=Path, required=True)
+    parser.add_argument("--layers", type=int, choices=(8, 16), default=8)
     parser.add_argument("--timings", type=Path, required=True, help="CSV with frozen per-method runtime medians")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     set_torch_env()
     with torch.cuda.stream(torch.cuda.Stream()):
-        run_dynamic_network_suite(args.base_weights, args.ckpt_root, args.output, args.timings)
+        run_dynamic_network_suite(args.base_weights, args.weights, args.output, args.timings, args.layers)
 
 
 if __name__ == "__main__":

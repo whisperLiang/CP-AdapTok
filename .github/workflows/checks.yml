@@ -22,11 +22,27 @@ jobs:
           python -m pip install -e '.[cli,eval,dev]' -r native/requirements.txt
       - name: Build CPU entropy extensions
         run: bash native/build.sh cpu
-      - name: Check the retained implementations
+      - name: Test the CPU codec and benchmark contracts
         env:
           PYTHONPATH: .build/pht-tok/cpu/site:.
           OMP_NUM_THREADS: "4"
         run: |
           python -m pytest -q -rs -m 'not gpu'
+      - name: Check lint and types
+        run: |
           ruff check .
           mypy
+      - name: Verify wheel contents
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP" .
+          python - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import sys
+          from zipfile import ZipFile
+
+          wheel, = Path(sys.argv[1]).glob("pht_tok-*.whl")
+          with ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+          assert {"pht_tok/manifest.json", "pht_tok/drec_spec_v1.json"} <= names
+          assert not any(name.partition("/")[0] in {"benchmarks", "experiments", "common", "baselines"} for name in names)
+          PY

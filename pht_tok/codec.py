@@ -9,7 +9,6 @@ from torch import Tensor
 
 from pht_tok.bitstream import NO_REFERENCE, Chunk, ChunkHeader, CorruptStream, Mode, StreamReader
 from pht_tok.config import CodecConfig
-from pht_tok.config import model_identifier as model_identifier
 from pht_tok.entropy import NativeEntropy
 from pht_tok.native.adapter import NativeNetworks, decode_intra, encode_intra
 from pht_tok.native.wire import NativeNAL

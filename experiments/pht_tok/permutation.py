@@ -1,4 +1,4 @@
-"""Stage 0: Quadrant-preserving importance permutation folded into DCVC-UF weights."""
+"""Quadrant-preserving importance permutation folded into DCVC-UF weights."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD
+from pht_tok.config import RESET_INTERVAL, SKIP_THRESHOLD, official_video_filename
 from pht_tok.native.adapter import NativeNetworks, frame_input
 from pht_tok.native.units import NativeSchedule
 
@@ -89,7 +89,7 @@ def rank_quadrant_channels(
     skip_threshold: float = SKIP_THRESHOLD,
 ) -> tuple[Tensor, dict]:
     """Measure leave-one-channel-out marginal RD slope ΔMSE_c / (ΔBits_c + eps) on Train fit clips."""
-    nets = NativeNetworks(weights_dir, backend, skip_threshold)
+    nets = NativeNetworks(weights_dir, backend, skip_threshold, video_filename=official_video_filename(backend))
     video = nets.video
     proxy = video.proxy
     ch_y = 128 if backend == "ld" else 256

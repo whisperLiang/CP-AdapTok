@@ -1,14 +1,17 @@
-"""Prepare Stage 0 and reproduce the A1–A4 training stages."""
+"""Train the formal PHT-Tok checkpoint for one backend."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import os
 import random
 import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from functools import partial
 from io import BytesIO
+from itertools import chain, islice
 from pathlib import Path
 from typing import Any
 
@@ -22,9 +25,22 @@ from torch.utils.data import DataLoader, Dataset
 
 from common.artifacts import write_json
 from common.data import AuditedFrames, dataset_path, require_unsealed_path
-from common.inputs import PLAN, frozen_data, inputs, json_at, source_clips
+from common.inputs import PLAN, Clip, frozen_data, inputs, json_at, source_clips
+from experiments.pht_tok.checkpoints import (
+    copy_checkpoint,
+    directory_lock,
+    verify_base_weights,
+    write_checkpoint,
+)
 from experiments.pht_tok.permutation import permute_video_state_dict, rank_quadrant_channels
-from pht_tok.config import NATIVE_FRAMES, SKIP_THRESHOLD
+from pht_tok.config import (
+    CHECKPOINT_FILENAMES,
+    NATIVE_FRAMES,
+    SKIP_THRESHOLD,
+    load_manifest,
+    official_video_filename,
+)
+from pht_tok.integrity import sha256_file
 from third_party.DCVC.src.layers.layers import QuantFunc, mse_8frames_sum
 from third_party.DCVC.src.models.image_model import DMCI
 from third_party.DCVC.src.models.video_model_ht import DMC as HT
@@ -398,53 +414,25 @@ def forward_ordered_unit(
 
 
 def configure_trainable_params(
-    net: Any, mode: str, base_lr: float
+    net: Any, joint: bool, base_lr: float
 ) -> tuple[list[dict[str, Any]], list[nn.Parameter]]:
-    """Select trainable parameter groups for A1 (decoder+mod), A2/A3 (joint), or A4 (perceptual)."""
-    for p in net.parameters():
-        p.requires_grad_(False)
-
-    if mode in ("a1", "a4"):
-        dec_params = [p for n, p in net.named_parameters() if n.startswith("decoder.")]
-        head_params = [p for n, p in net.named_parameters() if n.startswith("recon_head.")]
-        fast_params = [p for n, p in net.named_parameters() if n.startswith("prefix_mod_helper.")]
-        all_params = dec_params + head_params + fast_params
-        for p in all_params:
-            p.requires_grad_(True)
-        groups = [
-            {"params": dec_params, "lr": base_lr * 0.25, "weight_decay": 1e-6},
-            {"params": head_params, "lr": base_lr, "weight_decay": 1e-6},
-            {"params": fast_params, "lr": base_lr * 6.0, "weight_decay": 0.0},
-        ]
-        return groups, all_params
-    if mode in ("a2", "a3"):
-        net_prefixes = (
-            "feature_adaptor_i.", "feature_adaptor_m.", "feature_extractor.",
-            "encoder.", "hyper_encoder.", "hyper_decoder.", "temporal_prior_encoder.",
-            "y_prior_fusion.", "y_spatial_prior", "decoder.", "recon_head.",
-            "bit_estimator_z.",
-        )
-        q_prefixes = ("q_encoder", "q_decoder", "q_feature")
-        fast_prefixes = ("prefix_mod_helper.",)
-        net_params, q_params, fast_params = [], [], []
-        for name, param in net.named_parameters():
-            if name.startswith(fast_prefixes):
-                param.requires_grad_(True)
-                fast_params.append(param)
-            elif name.startswith(q_prefixes):
-                param.requires_grad_(True)
-                q_params.append(param)
-            elif name.startswith(net_prefixes):
-                param.requires_grad_(True)
-                net_params.append(param)
-        all_params = net_params + q_params + fast_params
-        groups = [
-            {"params": net_params, "lr": base_lr, "weight_decay": 1e-6},
-            {"params": q_params, "lr": base_lr * 0.5, "weight_decay": 0.0},
-            {"params": fast_params, "lr": base_lr * 6.0, "weight_decay": 0.0},
-        ]
-        return groups, all_params
-    raise ValueError(f"Unknown training mode: {mode}")
+    """Use the original decoder-only or joint learning rates."""
+    prefixes = (
+        ("feature_adaptor_i.", "feature_adaptor_m.", "feature_extractor.",
+         "encoder.", "hyper_encoder.", "hyper_decoder.", "temporal_prior_encoder.",
+         "y_prior_fusion.", "y_spatial_prior", "decoder.", "recon_head.", "bit_estimator_z."),
+        ("q_encoder", "q_decoder", "q_feature"),
+    ) if joint else (("decoder.",), ("recon_head.",))
+    rates = (1.0, 0.5) if joint else (0.25, 1.0)
+    decay = (1e-6, 0.0) if joint else (1e-6, 1e-6)
+    net.requires_grad_(False)
+    groups: list[dict[str, Any]] = []
+    for names, rate, weight_decay in zip((*prefixes, ("prefix_mod_helper.",)), (*rates, 6.0), (*decay, 0.0),
+                                          strict=True):
+        parameters = [parameter.requires_grad_(True) for name, parameter in net.named_parameters()
+                      if name.startswith(names)]
+        groups.append({"params": parameters, "lr": base_lr * rate, "weight_decay": weight_decay})
+    return groups, [parameter for group in groups for parameter in group["params"]]
 
 
 def enforce_neutral_full_prefix_mod(net: Any) -> None:
@@ -490,58 +478,100 @@ def build_prefix_weights_and_schedule(
     return omega, (w_ref, w_mid_total, w_full), mid_candidates, mid_probs, alphas, etas
 
 
-def export_checkpoint_bundle(
-    net: Any, backend: str, base_weights_dir: Path, out_dir: Path, metadata: dict[str, Any]
-) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
+@dataclass(frozen=True, slots=True)
+class TrainingPhase:
+    name: str
+    steps: int
+    lr: float
+    k_ref: int
+    cascade_units: int
+    tbptt_chunk: int
+    patch_low: int = 256
+    patch_high: int = 384
+    joint: bool = False
+    w_ref: float = 0.20
+    w_full: float = 0.60
+    tau: float = 1.0
+    eta0: float = 0.0
+    eta_min_ratio: float = 0.0
+    eta_pow: float = 1.1
+    seed_offset: int = 0
+    layers: int = 16
+    num_mids: int = 3
+    batch_size: int = 4
+    rgb_weight: float = 1.0
+    mono_gamma: float = 0.05
+
+
+def training_phases(backend: str) -> tuple[TrainingPhase, ...]:
+    ld = backend == "ld"
+    k_ref = 10 if ld else 8
+    warmup = TrainingPhase("decoder-warmup", 420, 5e-5, 4, 16 if ld else 3, 4 if ld else 3,
+                           w_ref=0.22, w_full=0.50, tau=0.85)
+    joint = TrainingPhase("joint-rd", 750, 3.5e-5, k_ref, 16 if ld else 3, 4 if ld else 2,
+                          patch_high=384 if ld else 512, joint=True)
+    perceptual = TrainingPhase("prefix-perceptual", 450, 4.5e-5, k_ref, 12 if ld else 3, 3 if ld else 1,
+                               w_full=0.50, eta0=0.055, eta_min_ratio=0.22)
+    if ld:
+        return warmup, joint, perceptual
+    refinement = TrainingPhase("resolution-refinement", 260, 1.2e-5, k_ref, 3, 2, patch_low=384, patch_high=512,
+                               joint=True, w_ref=0.14, w_full=0.72, seed_offset=1)
+    return warmup, joint, refinement, perceptual
+
+
+def save_video_checkpoint(net: Any, target: Path) -> None:
     net.set_use_ckpt(False)
     enforce_neutral_full_prefix_mod(net)
-    net.update(0.15)
-    sd = {
-        k: (v.detach().cpu().float() if v.is_floating_point() else v.detach().cpu())
-        for k, v in net.state_dict().items()
-        if not k.startswith("prefix_mod_helper.")
+    net.update(SKIP_THRESHOLD)
+    state = {
+        key: (value.detach().cpu().float() if value.is_floating_point() else value.detach().cpu())
+        for key, value in net.state_dict().items()
+        if not key.startswith("prefix_mod_helper.")
     }
-    ckpt_file = out_dir / f"cvpr2026_video_{backend}.pth.tar"
-    if ckpt_file.is_symlink() or ckpt_file.exists():
-        ckpt_file.unlink()
-    torch.save({"state_dict": sd}, ckpt_file)
-
-    intra_dst = out_dir / "cvpr2026_image.pth.tar"
-    intra_src = (base_weights_dir / "cvpr2026_image.pth.tar").resolve()
-    if not intra_dst.exists():
-        os.symlink(intra_src, intra_dst)
-
-    other = "hts" if backend == "ld" else "ld"
-    other_dst = out_dir / f"cvpr2026_video_{other}.pth.tar"
-    other_src = (base_weights_dir / f"cvpr2026_video_{other}.pth.tar").resolve()
-    if not other_dst.exists() and other_src.exists():
-        os.symlink(other_src, other_dst)
-
-    (out_dir / f"train_manifest_{backend}.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    write_checkpoint(target, lambda stream: torch.save({"state_dict": state}, stream))
 
 
-def run_training(args: argparse.Namespace) -> dict:
-    random.seed(args.seed)
-    np.random.seed(args.seed)
-    torch.manual_seed(args.seed)
-    torch.cuda.manual_seed_all(args.seed)
+def seed_worker(worker_id: int, *, seed: int) -> None:
+    random.seed(seed + worker_id)
+    np.random.seed(seed + worker_id)
+
+
+def batches(dataset: VideoCropDataset, batch_size: int, num_workers: int, seed: int):
+    return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, pin_memory=True, drop_last=True,
+                      worker_init_fn=partial(seed_worker, seed=seed), generator=torch.Generator().manual_seed(seed))
+
+
+def optimize_phase(
+    backend: str,
+    phase: TrainingPhase,
+    base_weights: Path,
+    init_ckpt: Path,
+    target: Path,
+    *,
+    seed: int,
+    num_workers: int,
+    log_every: int,
+) -> dict:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.benchmark = True
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
 
     device = torch.device("cuda")
-    delay = NATIVE_FRAMES[args.backend]
-    seq_len = 1 + args.cascade_units * delay
+    delay = NATIVE_FRAMES[backend]
+    seq_len = 1 + phase.cascade_units * delay
     data_reader, _, _ = frozen_data()
     sequences = load_strict_train_sequences(min_frames=seq_len, reader=data_reader)
 
     i_net = DMCI().to(device).eval().requires_grad_(False)
-    i_net.load_state_dict(get_state_dict(args.base_weights / "cvpr2026_image.pth.tar"), strict=True)
+    i_net.load_state_dict(get_state_dict(base_weights / CHECKPOINT_FILENAMES["image"]), strict=True)
 
-    p_net = LD() if args.backend == "ld" else HT(ModelStructure.HTS)
-    init_sd = get_state_dict(args.init_ckpt)
-    attach_prefix_mod(p_net, args.backend)
+    p_net = LD() if backend == "ld" else HT(ModelStructure.HTS)
+    init_sd = get_state_dict(init_ckpt)
+    attach_prefix_mod(p_net, backend)
     for k in ("pht_prefix_bias", "pht_prefix_scale"):
         if k not in init_sd:
             init_sd[k] = getattr(p_net, k).detach().clone()
@@ -550,20 +580,20 @@ def run_training(args: argparse.Namespace) -> dict:
     p_net = p_net.to(device).float().train()
     enforce_neutral_full_prefix_mod(p_net)
 
-    param_groups, params = configure_trainable_params(p_net, args.mode, args.lr)
+    param_groups, params = configure_trainable_params(p_net, phase.joint, phase.lr)
     optimizer = torch.optim.AdamW(param_groups)
-    warmup = min(40, max(1, args.steps // 10))
+    warmup = min(40, max(1, phase.steps // 10))
 
     def lr_scale(s: int) -> float:
         if s < warmup:
             return 0.2 + 0.8 * (s / warmup)
-        prog = min(max(s - warmup, 0), max(args.steps - warmup, 1)) / max(args.steps - warmup, 1)
+        prog = min(max(s - warmup, 0), max(phase.steps - warmup, 1)) / max(phase.steps - warmup, 1)
         return 0.08 + 0.46 * (1.0 + math.cos(math.pi * prog))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_scale)
 
     lpips_net = None
-    if args.mode == "a4" or args.eta0 > 0.0:
+    if phase.eta0 > 0.0:
         import lpips
 
         lpips_net = lpips.LPIPS(net="alex").to(device).eval().requires_grad_(False)
@@ -571,45 +601,44 @@ def run_training(args: argparse.Namespace) -> dict:
     all_lambdas = torch.tensor(
         get_training_lambdas([1.0, 768.0], 64), dtype=torch.float32, device=device
     )
-    tau = 0.0 if args.mode == "a2" else args.tau
     omega, weights_3, mid_cands, mid_probs, alphas, etas = build_prefix_weights_and_schedule(
-        args.layers,
-        args.k_ref,
-        tau=tau,
-        w_ref=args.w_ref,
-        w_full=args.w_full,
-        eta0=args.eta0 if args.mode == "a4" else 0.0,
-        eta_pow=args.eta_pow,
-        eta_min_ratio=args.eta_min_ratio if args.mode == "a4" else 0.0,
+        phase.layers,
+        phase.k_ref,
+        tau=phase.tau,
+        w_ref=phase.w_ref,
+        w_full=phase.w_full,
+        eta0=phase.eta0,
+        eta_pow=phase.eta_pow,
+        eta_min_ratio=phase.eta_min_ratio,
     )
     omega = omega.to(device)
-    rng = np.random.default_rng(args.seed)
+    rng = np.random.default_rng(seed)
 
-    split_step = int(args.steps * 0.65)
+    split_step = int(phase.steps * 0.65)
     ds_low = VideoCropDataset(
-        sequences, seq_len, args.patch_low, args.patch_low, max(split_step, 1) * args.batch_size,
+        sequences, seq_len, phase.patch_low, phase.patch_low, max(split_step, 1) * phase.batch_size,
         reader=data_reader,
     )
     ds_high = VideoCropDataset(
-        sequences, seq_len, args.patch_high, args.patch_high,
-        max(args.steps - split_step, 1) * max(1, args.batch_size // 2),
+        sequences, seq_len, phase.patch_high, phase.patch_high,
+        max(phase.steps - split_step, 1) * max(1, phase.batch_size // 2),
         reader=data_reader,
     )
-    loader_low = iter(DataLoader(ds_low, batch_size=args.batch_size, num_workers=4, pin_memory=True, drop_last=True))
-    loader_high = iter(DataLoader(
-        ds_high, batch_size=max(1, args.batch_size // 2), num_workers=4, pin_memory=True, drop_last=True
-    ))
+    high_batch_size = max(1, phase.batch_size // 2)
+    loader_low = batches(ds_low, phase.batch_size, num_workers, seed)
+    loader_high = batches(ds_high, high_batch_size, num_workers, seed + num_workers + 1)
 
     history = []
+    updates = 0
     t0 = time.time()
-    n_mids = min(args.num_mids, len(mid_cands))
-    if args.mode == "a4":
+    n_mids = min(phase.num_mids, len(mid_cands))
+    if lpips_net is not None:
         p_net.set_use_ckpt(True)
-    for step in range(1, args.steps + 1):
-        if step == split_step + 1 and args.patch_high > 384:
+    for step, batch in enumerate(chain(islice(loader_low, split_step), loader_high), 1):
+        if step == split_step + 1 and phase.patch_high > 384:
             p_net.set_use_ckpt(True)
             torch.cuda.empty_cache()
-        rgb_u8 = next(loader_low if step <= split_step else loader_high).to(device, non_blocking=True)
+        rgb_u8 = batch.to(device, non_blocking=True)
         bsz, total_t, _, h, w = rgb_u8.shape
         yuv = rgb2ycbcr(rgb_u8.view(-1, 3, h, w).float().div_(255.0)).view(bsz, total_t, 3, h, w) - 0.5
 
@@ -625,30 +654,30 @@ def run_training(args: argparse.Namespace) -> dict:
         optimizer.zero_grad(set_to_none=True)
         chunk_losses: list[Tensor] = []
         step_stats: dict[str, float] = {}
-        tbptt = max(1, args.tbptt_chunk)
-        for u_idx in range(args.cascade_units):
+        tbptt = max(1, phase.tbptt_chunk)
+        for u_idx in range(phase.cascade_units):
             f_start = 1 + u_idx * delay
             x_unit = yuv[:, f_start:f_start + delay].reshape(bsz, 3 * delay, h, w)
             sampled = rng.choice(mid_cands, size=n_mids, replace=False, p=mid_probs)
             k_mids = sorted(int(x) for x in sampled)
             u_loss, u_stats = forward_ordered_unit(
-                p_net, args.backend, x_unit, qp, lambdas_q,
-                layers=args.layers, k_ref=args.k_ref, k_mids=k_mids,
+                p_net, backend, x_unit, qp, lambdas_q,
+                layers=phase.layers, k_ref=phase.k_ref, k_mids=k_mids,
                 omega=omega, weights_3=weights_3, alphas=alphas,
-                poc_idx=u_idx + 1, rgb_weight=args.rgb_weight,
-                lpips_net=lpips_net, etas=etas if args.mode == "a4" else None,
-                mono_gamma=args.mono_gamma,
+                poc_idx=u_idx + 1, rgb_weight=phase.rgb_weight,
+                lpips_net=lpips_net, etas=etas,
+                mono_gamma=phase.mono_gamma,
             )
             chunk_losses.append(u_loss)
             for k, v in u_stats.items():
-                step_stats[k] = step_stats.get(k, 0.0) + v / args.cascade_units
+                step_stats[k] = step_stats.get(k, 0.0) + v / phase.cascade_units
 
-            is_chunk_end = ((u_idx + 1) % tbptt == 0) or (u_idx + 1 == args.cascade_units)
+            is_chunk_end = ((u_idx + 1) % tbptt == 0) or (u_idx + 1 == phase.cascade_units)
             if is_chunk_end:
-                scaled_chunk_loss = torch.stack(chunk_losses).sum() / args.cascade_units
+                scaled_chunk_loss = torch.stack(chunk_losses).sum() / phase.cascade_units
                 scaled_chunk_loss.backward()
                 chunk_losses.clear()
-                if u_idx + 1 < args.cascade_units:
+                if u_idx + 1 < phase.cascade_units:
                     if p_net.ref_feature is not None:
                         p_net.ref_feature = p_net.ref_feature.detach()
                     if p_net.memory is not None:
@@ -657,10 +686,11 @@ def run_training(args: argparse.Namespace) -> dict:
         grad_norm = float(clip_grad_norm_(params, max_norm=0.3, error_if_nonfinite=False).item())
         if math.isfinite(grad_norm):
             optimizer.step()
+            updates += 1
             enforce_neutral_full_prefix_mod(p_net)
         scheduler.step()
 
-        if step == 1 or step % args.log_every == 0 or step == args.steps:
+        if step == 1 or step % log_every == 0 or step == phase.steps:
             elapsed = time.time() - t0
             record = {
                 "step": step,
@@ -671,112 +701,157 @@ def run_training(args: argparse.Namespace) -> dict:
             }
             history.append(record)
             print(
-                f"[{args.mode.upper()} {args.backend}] step {step}/{args.steps} "
+                f"[{phase.name} {backend}] step {step}/{phase.steps} "
                 f"loss={record['loss']:.4f} bpp_ref={record['bpp_ref']:.4f} bpp_full={record['bpp_full']:.4f} "
                 f"d_ref={record['d_ref']:.5f} d_mid={record['d_mid']:.5f} d_full={record['d_full']:.5f} "
                 f"lp_mid={record['lp_mid']:.4f} lr={record['lr']:.2e} ({elapsed:.1f}s)",
                 flush=True,
             )
 
-    meta = {
-        "mode": args.mode,
-        "backend": args.backend,
-        "init_ckpt": str(args.init_ckpt),
-        "steps": args.steps,
-        "cascade_units": args.cascade_units,
-        "layers": args.layers,
-        "k_ref": args.k_ref,
-        "num_mids": n_mids,
-        "w_ref": args.w_ref,
-        "w_full": args.w_full,
-        "tau": tau,
-        "eta0": args.eta0 if args.mode == "a4" else 0.0,
-        "eta_min_ratio": args.eta_min_ratio if args.mode == "a4" else 0.0,
-        "rgb_weight": args.rgb_weight,
+    if not updates:
+        raise RuntimeError(f"{backend}/{phase.name} completed without a finite optimizer update")
+    save_video_checkpoint(p_net, target)
+    return {
+        "recipe": asdict(phase),
+        "seed": seed,
+        "optimizer_updates": updates,
         "train_sequences": len(sequences),
-        "test_pixel_reads": 0,
-        "validation_pixel_reads": 0,
+        "train_pixel_reads": (split_step * phase.batch_size + (phase.steps - split_step) * high_batch_size) * seq_len,
+        "test_pixel_reads": data_reader.counts["test"],
+        "validation_pixel_reads": data_reader.counts["validation"],
         "calibration_pixel_reads": 0,
         "history": history,
     }
-    export_checkpoint_bundle(p_net, args.backend, args.base_weights, args.out_dir, meta)
-    return meta
 
 
-def build_stage0(base_weights: Path, out_dir: Path) -> dict:
-    """Compute quadrant-preserving channel importance permutations on Train fit clips and fold into weights."""
-    out_dir.mkdir(parents=True, exist_ok=True)
+def build_ordered_init(base_weights: Path, backend: str, target: Path) -> dict:
+    """Rank and fold channels using only the first six distinct frozen fit clips."""
     reader, plans = inputs()
-    # Select up to 6 diverse Train-only fit clips (strictly disjoint from Calibration, Validation, Test)
-    seen_videos = set()
-    fit_clips = []
+    unique: dict[str, Clip] = {}
     for clip in plans["fit"]:
-        if clip.video not in seen_videos:
-            seen_videos.add(clip.video)
-            fit_clips.append(clip)
-        if len(fit_clips) >= 6:
-            break
-    sources = source_clips(reader, fit_clips)
-    assert reader.counts["validation"] == 0 and reader.counts["test"] == 0
-    rgb_list = [s.rgb for s in sources]
+        unique.setdefault(clip.video, clip)
+    fit_clips = list(unique.values())[:6]
+    threads = torch.get_num_threads()
+    deterministic = torch.are_deterministic_algorithms_enabled()
+    workspace = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+    try:
+        set_torch_env()
+        with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+            clips = source_clips(reader, fit_clips)
+            permutation, summary = rank_quadrant_channels(base_weights, backend, [clip.rgb for clip in clips])
+    finally:
+        torch.set_num_threads(threads)
+        torch.use_deterministic_algorithms(deterministic)
+        if workspace is None:
+            os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
+        else:
+            os.environ["CUBLAS_WORKSPACE_CONFIG"] = workspace
+    state = get_state_dict(base_weights / official_video_filename(backend))
+    ordered = permute_video_state_dict(state, permutation, backend)
+    write_checkpoint(target, lambda stream: torch.save({"state_dict": ordered}, stream))
+    return {
+        "fit_videos": [clip.video for clip in fit_clips],
+        "permutation": summary,
+        "train_pixel_reads": reader.counts["train"],
+        "test_pixel_reads": reader.counts["test"],
+        "validation_pixel_reads": reader.counts["validation"],
+        "calibration_pixel_reads": 0,
+    }
 
-    intra_dst = out_dir / "cvpr2026_image.pth.tar"
-    if not intra_dst.exists():
-        os.symlink((base_weights / "cvpr2026_image.pth.tar").resolve(), intra_dst)
 
-    manifest: dict = {"pixel_reads": dict(reader.counts), "fit_videos": [c.video for c in fit_clips], "backends": {}}
-    for backend in ("ld", "hts"):
-        pi, summary = rank_quadrant_channels(base_weights, backend, rgb_list, qps=(16, 32, 48), skip_threshold=SKIP_THRESHOLD)
-        raw_sd = get_state_dict(base_weights / f"cvpr2026_video_{backend}.pth.tar")
-        perm_sd = permute_video_state_dict(raw_sd, pi, backend)
-        torch.save({"state_dict": perm_sd}, out_dir / f"cvpr2026_video_{backend}.pth.tar")
-        manifest["backends"][backend] = summary
-        print(f"[Stage 0] Built {backend} permutation: top4={summary['permutation'][:4]}", flush=True)
+def completed_checkpoint(target: Path, identity: dict, run: Callable[[Path], dict]) -> dict:
+    receipt_path = target.with_suffix(".json")
+    if receipt_path.is_file() and target.is_file():
+        receipt = json_at(receipt_path)
+        if receipt["input"] == identity and receipt["checkpoint_sha256"] == sha256_file(target):
+            print(f"Resuming from {target.stem}", flush=True)
+            return receipt
+    print(f"Starting {target.stem}", flush=True)
+    metadata = run(target)
+    receipt = {"input": identity, "checkpoint_sha256": sha256_file(target), "metadata": metadata}
+    write_json(receipt_path, receipt)
+    return receipt
 
-    write_json(out_dir / "stage0_manifest.json", manifest)
-    return manifest
+
+def publish_training(output: Path, source: Path, base_weights: Path, backend: str, provenance: dict) -> None:
+    with directory_lock(output):
+        video = output / CHECKPOINT_FILENAMES[backend]
+        manifest = load_manifest()
+        if manifest["sealed"] and video.is_file():
+            expected = manifest["files"][backend]["sha256"]
+            if sha256_file(video) == expected != provenance["checkpoint_sha256"]:
+                raise ValueError(f"{video} is sealed. Train the new checkpoint to a fresh output directory.")
+        image = output / CHECKPOINT_FILENAMES["image"]
+        if image.exists() and sha256_file(image) != provenance["base_weights"]["image"]:
+            raise ValueError(f"{image}: SHA256 mismatch for the official intra weights")
+        if image.is_symlink() or not image.is_file():
+            copy_checkpoint(base_weights / image.name, image)
+        copy_checkpoint(source, video)
+        write_json(output / f"provenance_{backend}.json", provenance)
+        if not (output / "manifest.json").exists():
+            files = {role: {"filename": filename, "sha256": provenance["base_weights"]["image"] if role == "image" else None}
+                     for role, filename in CHECKPOINT_FILENAMES.items()}
+            write_json(output / "manifest.json", manifest | {"sealed": False, "files": files})
+
+
+def run_unified_training(
+    backend: str,
+    base_weights: Path,
+    output: Path,
+    work_dir: Path,
+    *,
+    seed: int = 2026,
+    num_workers: int = 4,
+    log_every: int = 50,
+) -> dict:
+    base_hashes = verify_base_weights(base_weights, "image", backend)
+    reader, _, _ = frozen_data()
+    identity = {"backend": backend, "base_weights": base_hashes, "data": reader.hashes,
+                "clip_plan": sha256_file(PLAN)}
+    work = work_dir / backend
+    with directory_lock(work):
+        checkpoint = work / "ordered-latents.pth"
+        first = completed_checkpoint(checkpoint, identity, partial(build_ordered_init, base_weights, backend))
+        receipts = [first]
+        for phase in training_phases(backend):
+            previous, checkpoint = checkpoint, work / f"{phase.name}.pth"
+            phase_seed = seed + phase.seed_offset
+            run = partial(optimize_phase, backend, phase, base_weights, previous,
+                          seed=phase_seed, num_workers=num_workers, log_every=log_every)
+            receipts.append(completed_checkpoint(checkpoint, identity | {
+                "previous_sha256": receipts[-1]["checkpoint_sha256"], "num_workers": num_workers,
+                "phase": asdict(phase), "seed": phase_seed,
+            }, run))
+        phases = [receipt["metadata"] for receipt in receipts]
+        provenance = identity | {"seed": seed, "num_workers": num_workers, "phases": phases,
+                                 "checkpoint_sha256": receipts[-1]["checkpoint_sha256"]}
+        for split in ("train", "validation", "test", "calibration"):
+            key = f"{split}_pixel_reads"
+            provenance[key] = sum(phase.get(key, 0) for phase in phases)
+        if any(provenance[f"{role}_pixel_reads"] for role in ("validation", "test", "calibration")):
+            raise RuntimeError("training read outside the frozen Train fit data")
+        publish_training(output, checkpoint, base_weights, backend, provenance)
+    return provenance
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("stage0", "a1", "a2", "a3", "a4"), required=True)
-    parser.add_argument("--backend", choices=NATIVE_FRAMES)
+    parser.add_argument("--backend", choices=NATIVE_FRAMES, required=True)
     parser.add_argument("--base-weights", type=Path, required=True)
-    parser.add_argument("--init-ckpt", type=Path)
-    parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--layers", type=int, default=16, choices=(8, 16))
-    parser.add_argument("--k-ref", type=int, default=4)
-    parser.add_argument("--num-mids", type=int, default=2)
-    parser.add_argument("--w-ref", type=float, default=0.22)
-    parser.add_argument("--w-full", type=float, default=0.50)
-    parser.add_argument("--steps", type=int, default=800)
-    parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--cascade-units", type=int, default=3)
-    parser.add_argument("--tbptt-chunk", type=int, default=4)
-    parser.add_argument("--patch-low", type=int, default=256)
-    parser.add_argument("--patch-high", type=int, default=384)
-    parser.add_argument("--lr", type=float, default=2e-5)
-    parser.add_argument("--tau", type=float, default=0.85)
-    parser.add_argument("--eta0", type=float, default=0.05)
-    parser.add_argument("--eta-pow", type=float, default=1.2)
-    parser.add_argument("--eta-min-ratio", type=float, default=0.0)
-    parser.add_argument("--rgb-weight", type=float, default=1.0)
-    parser.add_argument("--mono-gamma", type=float, default=0.05)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--work-dir", type=Path, default=Path(".build/pht-tok/train"))
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--log-every", type=int, default=50)
     args = parser.parse_args()
-    if args.mode == "stage0":
-        set_torch_env()
-        with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
-            build_stage0(args.base_weights, args.out_dir)
-        return
-    if args.backend is None or args.init_ckpt is None:
-        parser.error("A1–A4 require --backend and --init-ckpt")
-    if not 1 <= args.k_ref <= args.layers:
-        parser.error("--k-ref must select a legal prefix")
-    if min(args.steps, args.batch_size, args.cascade_units, args.tbptt_chunk, args.patch_low, args.patch_high) < 1:
-        parser.error("training steps, batch size, cascade, TBPTT and crop sizes must be positive")
-    run_training(args)
+    if args.seed < 0 or args.num_workers < 0 or args.log_every < 1:
+        parser.error("seed and num-workers must be nonnegative and log-every must be positive")
+    if not torch.cuda.is_available():
+        parser.error("training requires CUDA")
+    run_unified_training(
+        args.backend, args.base_weights, args.output, args.work_dir,
+        seed=args.seed, num_workers=args.num_workers, log_every=args.log_every,
+    )
 
 
 if __name__ == "__main__":

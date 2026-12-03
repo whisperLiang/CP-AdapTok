@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 import torch
 
+from pht_tok.config import official_video_filename
 from pht_tok.native.adapter import NativeNetworks, frame_input
 from pht_tok.native.units import NativeSchedule
-from pht_tok.official_adapter import HTSAdapter
+from pht_tok.official_adapter import HTSBackend
 
 pytestmark = pytest.mark.gpu
 
@@ -17,9 +18,9 @@ def test_official_cuda_symbols_replay_on_independent_peer():
         pytest.skip("requires the pinned DCVC CUDA extensions and PHT_WEIGHTS")
     with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
         weights = Path(weight_dir)
-        stock = NativeNetworks(weights, "hts", 0.15)
-        tx = HTSAdapter(NativeNetworks(weights, "hts", 0.15).video)
-        rx = HTSAdapter(NativeNetworks(weights, "hts", 0.15).video)
+        stock = NativeNetworks(weights, "hts", 0.15, video_filename=official_video_filename("hts"))
+        tx = HTSBackend(NativeNetworks(weights, "hts", 0.15, video_filename=official_video_filename("hts")).video)
+        rx = HTSBackend(NativeNetworks(weights, "hts", 0.15, video_filename=official_video_filename("hts")).video)
         rgb = torch.rand((17, 3, 80, 96), device="cuda", generator=torch.Generator("cuda").manual_seed(5))
         units = iter(NativeSchedule(8, reset_interval=8).units(len(rgb)))
         anchor = stock.encode(rgb, next(units), 32)

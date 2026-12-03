@@ -1,22 +1,14 @@
 # PHT-Tok experiments
 
-Run `python -m benchmarks` from the research checkout after building the pinned extensions with `native/build.sh`. Experiments and official DCVC-UF comparisons use the same native adapter as production. Use the separate [production install](../../README.md#production) for deployment.
+`python -m benchmarks` dispatches training, sealing, measurement and figure generation. [Commands and dependencies](../../reproduction_commands.md)
 
-| Command | Operation | Input role |
-|---|---|---|
-| `train --mode stage0` | Fold the quadrant-preserving importance permutation into official weights | Train fit clips |
-| `train --mode a1/a2/a3/a4` | Reproduce the frozen initialization, prefix losses, cascade and TBPTT | Train excluding the Calibration holdout |
-| `evaluate` | Native and progressive RD, per-unit metrics and physical bytes | Validation or Calibration |
-| `evaluate --ablation` | Include A0, Stage 0, A1, A2 and the exploratory A4 L16 sweep | Validation or Calibration |
-| `runtime` | Full and incremental synchronized CUDA measurements | 129-frame UVG ShakeNDry |
-| `network` | Five traces with native dynamic QP, fixed reference delivery and Oracle | Calibration rate models and Validation replay |
-| `compare validation` | Official AdapTok fixed-budget native RGB quality | Validation |
-| `compare calibration` | Match fixed-width AdapTok rates to physical PHT-Tok bytes | Calibration only |
-| `figures` | Regenerate PDF, PNG or SVG from experiment ledgers | Existing results |
-| `mutations` | Directed CPU or GPU mutations in disposable directories | Synthetic test inputs |
+- `train` ranks channels on six frozen fit clips, warms the decoder and prefix modulator, jointly optimizes reference-anchored rate–distortion, and fine-tunes the decoder with prefix-decayed LPIPS. HT-S also runs the high-resolution joint refinement. Each completed phase has a hash-verified checkpoint and receipt.
+- `seal` uses 17 frames from each frozen Train holdout at QPs 0, 16, 32, 48, and 63. It calibrates the official I-frame checkpoint, both trained backends and both original DCVC-UF video backends.
+- `evaluate` uses 174 native Validation frames and reports physical bytes, pooled PSNR, LPIPS-Alex, DISTS, and MS-SSIM. The engineering gate independently decodes each legal prefix and checks fragmented arrival, budget changes, full native symbols and reference state.
+- `runtime` measures 129 frames of the frozen UVG ShakeNDry input. Steady-state throughput uses frames 33–128. The suite also records per-prefix render latency and peak allocated GPU memory.
+- `network` replays the frozen bandwidth traces with causal rate estimates and a 500 ms playout budget. Full-only sends whole units. Progressive and Oracle can send prefixes while preserving the negotiated reference. The playout score assigns −20 dB to a missing frame and reports LPIPS over on-time frames.
+- `compare` evaluates released AdapTok on Validation and matches its fixed-width token rate on Calibration to the closest measured physical bitrate.
+- `drec-verify` checks CUDA operators against CPU integer arithmetic and independent sealed-model peers for exact wire bytes, entropy symbols, and references.
+- `figures` reads the measured protocol ledgers and can also render the matched-rate visual comparisons.
 
-Research readers verify the frozen Train, Calibration and Validation identities. They reject Test paths and copied Test frame content before decoding. The archived training manifest records A1–A4 provenance. Runtime checksum validation uses the bundled production profiles.
-
-The retained Validation JSON per configuration contains the curves, byte totals, equal-quality extra rates and adjacent-prefix reversals. Run `evaluate --engineering` for the independent receive, random budgets and full-reference native checks. Fresh runs also emit per-unit frame metrics. Calibration comparisons use the [official 64-point RD table](../../results/dcvc_uf/native_rd.csv). Validation BD-Rate integrates only the measured shared quality interval.
-
-The [full commands](../../reproduction_commands.md) distinguish evaluation and training. For four-stage A0, PRECISION and the original visual comparisons, check out `archive/pht-tok-ordered-pre-cleanup`. The historical executable and evidence remain available at that revision.
+Frozen Test content stays sealed. Training and calibration receipts record the split and frame counts for each run.

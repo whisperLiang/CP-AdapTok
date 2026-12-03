@@ -1,146 +1,84 @@
-# Reproduction commands
+# PHT-Tok reproduction
 
 ## Build the production environment
 
-The reference stack uses Python 3.12, PyTorch 2.9.1+cu130, CUDA 13.0 and the [DCVC/CUTLASS source pins](native/dependencies.json). The build directory can be anywhere. Use a fresh output path to reproduce a clean build.
-
-~~~sh
-git submodule update --init third_party/DCVC
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu130
-python -m pip install -r native/requirements.txt
-export PYTHON_BIN="$(command -v python)"
-export CUDA_HOME=/path/to/cuda-13.0
-export CUTLASS_HOME=/path/to/pinned/cutlass
-export PHT_BUILD_ROOT="$PWD/.build/pht-tok"
-bash native/build.sh cpu
-bash native/build.sh official
-bash native/build.sh dual
-python -m pip wheel --no-deps --wheel-dir dist .
-~~~
-
-For CPU-only builds, install the CPU PyTorch wheel and run `native/build.sh cpu`. `official/site` holds the stock CUDA extension. `dual/site` holds the LD/HT-S progressive CUDA and rANS extensions. Select one site per Python process.
-
-In a separate deployment environment, install the same PyTorch variant and the wheel with the CLI extra. Copy the locally built extensions to the environment's site-packages and start from a media or deployment directory.
-
-~~~sh
-python -m pip install 'dist/cp_adaptok-0.2.0-py3-none-any.whl[cli]'
-cp "$PHT_BUILD_ROOT/dual/site/"*.so "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/"
-pht-tok --backend hts --profile psnr --checkpoint /path/to/a3 \
-  --input /path/to/video.mp4 --qp 32 --frames 9 --output /path/to/access-units
-~~~
-
-The wheel contains the [production profiles](pht_tok/profiles.json) and the Python portion of the pinned DCVC runtime. Build the native extensions for the deployment host's CUDA/PyTorch ABI. Use the [official weight checksums](configs/baselines/dcvc_uf.json) for the stock control and the [training manifest](results/pht_tok/ordered/checkpoint_manifest.json) for A1–A4 provenance.
-
-## Set up research workflows
-
-Run the benchmark dispatcher from the repository root. Initialize the AdapTok submodule for official AdapTok comparisons. The research lock includes the shared build dependencies.
+Use Python 3.12, PyTorch 2.9.1 with its matching CUDA ABI, and the DCVC and CUTLASS revisions in [native/dependencies.json](native/dependencies.json). Set `CUDA_HOME` and `CUTLASS_HOME` to the corresponding toolchain and source checkout.
 
 ~~~sh
 git submodule update --init --recursive
-python -m pip install torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu130
-python -m pip install -r configs/baselines/native-requirements.txt
+python -m pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu130
+python -m pip install -r native/requirements.txt
 python -m pip install -e '.[cli,train,eval,dev]'
+export PHT_BUILD_ROOT="$PWD/.build/pht-tok"
+bash native/build.sh dual
+export PYTHONPATH="$PHT_BUILD_ROOT/dual/site:$PWD"
 export OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE
 export PYTORCH_ALLOC_CONF=expandable_segments:True
-export PYTHONPATH="$PHT_BUILD_ROOT/dual/site:$PWD"
 ~~~
 
-## Zero-update evaluation
+For CPU-only verification, install the CPU PyTorch variant, run `bash native/build.sh cpu`, and select `$PHT_BUILD_ROOT/cpu/site` on `PYTHONPATH`. The `official` build is available for original DCVC-UF comparisons.
+
+For an independent deployment, build the wheel and install it with the `cli` extra in an environment with the matched PyTorch. Copy the `dual/site` shared libraries into that environment's site-packages. Run the CLI from the deployment directory with the exported weight files.
 
 ~~~sh
-export CP_ADAPTOK_DATA_ROOT=/path/to/data
-export PHT_WEIGHTS=/path/to/official/checkpoints
-export CKPT=/path/to/frozen/bundles
-export PHT_UVG="$CP_ADAPTOK_DATA_ROOT/uvg/ShakeNDry_1920x1080_120fps_420_8bit_YUV.yuv"
-export OUT="$PWD/.build/pht-tok/results"
-
-python -m benchmarks evaluate --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" \
-  --output "$OUT" --qps 16 32 48 63 --engineering
-python -m benchmarks evaluate --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" \
-  --output "$OUT/ablation-sweep" --ablation --qps 16 32 48 63
-python -m benchmarks runtime --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" \
-  --uvg "$PHT_UVG" --output "$OUT" --repetitions 3 --diagnostics
-python -m benchmarks network --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" \
-  --output "$OUT" --timings results/pht_tok/ordered/throughput_ordered.csv
-python -m benchmarks figures --results "$OUT" --output "$OUT/figures" --formats pdf png svg
-python -m benchmarks figures --results results/pht_tok/ordered --output "$OUT/published-figures"
-
-python -m pytest -q
-python -m benchmarks mutations --output "$OUT/mutations_cpu.json"
-python -m benchmarks mutations --gpu --output "$OUT/mutations_gpu.json"
+python -m pip wheel --no-deps --wheel-dir "$PHT_BUILD_ROOT/dist" .
+python -m pip install "$PHT_BUILD_ROOT/dist/pht_tok-1.0.0-py3-none-any.whl[cli]"
+pht-tok --backend hts --checkpoint /path/to/weights/pht_tok \
+  --input /path/to/video.mp4 --qp 32 --frames 9 --output /path/to/access-units
 ~~~
 
-The research readers verify native pixel sources against the frozen Train, Calibration and Validation plans. The runtime accepts the pinned UVG ShakeNDry file. The network command uses a supplied timing table. Use the published timing CSV for the frozen network regression and the new runtime output for a new timing scenario. CUDA kernel diagnosis uses PyTorch profiler. Optional CUDA API interception uses the existing driver shim.
+## Train and seal
+
+Prepare the frozen data referenced by `configs/sequence_manifest.json`. Set `CP_ADAPTOK_DATA_ROOT` when it is outside `data/`. Put the three pinned official checkpoints in `checkpoints/`.
 
 ~~~sh
-c++ -std=c++17 -shared -fPIC -O2 experiments/pht_tok/count_cuda_calls.cpp \
-  -ldl -o "$PWD/.build/pht-tok/count_cuda_calls.so"
-LD_PRELOAD="$PWD/.build/pht-tok/count_cuda_calls.so" python -m benchmarks runtime \
-  --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" --uvg "$PHT_UVG" \
-  --output "$OUT/runtime-diagnostics" --diagnostics
+python -m benchmarks train --backend ld --base-weights checkpoints --output weights/pht_tok
+python -m benchmarks train --backend hts --base-weights checkpoints --output weights/pht_tok
+python -m benchmarks seal --weights weights/pht_tok --base-weights checkpoints
 ~~~
 
-The official AdapTok environment is described by [its dependency lock](baselines/adaptok/requirements-lock.txt). For the combined CUDA comparison, use the PHT-Tok PyTorch version and install the official AdapTok Python imports at their locked versions. The official checkpoint folder must contain the published `model.safetensors` and `config.json`.
+The default training workspace is `.build/pht-tok/train`. Rerun the same command after interruption to reuse completed phase checkpoints. `--work-dir`, `--seed`, `--num-workers`, and `--log-every` control the training environment. Sealing publishes the DREC specification and byte-identical package and bundle manifests.
+
+## Measure the sealed model
 
 ~~~sh
-export ADAPTOK_OFFICIAL_CHECKPOINT=/path/to/released/adaptok
-python -m benchmarks compare validation --checkpoint "$ADAPTOK_OFFICIAL_CHECKPOINT" --output "$OUT/adaptok-validation"
-python -m benchmarks compare calibration --checkpoint "$ADAPTOK_OFFICIAL_CHECKPOINT" \
-  --base-weights "$PHT_WEIGHTS" --ckpt-root "$CKPT" --output "$OUT/adaptok-calibration"
+export WEIGHTS="$PWD/weights/pht_tok"
+export OUT="$PWD/results/pht_tok"
+export UVG="$PWD/data/uvg/ShakeNDry_1920x1080_120fps_420_8bit_YUV.yuv"
+
+python -m benchmarks evaluate --weights "$WEIGHTS" --base-weights checkpoints --output "$OUT" --engineering
+python -m benchmarks runtime --weights "$WEIGHTS" --base-weights checkpoints --uvg "$UVG" --output "$OUT"
+python -m benchmarks network --weights "$WEIGHTS" --base-weights checkpoints \
+  --timings "$OUT/throughput.csv" --output "$OUT"
+python -m benchmarks drec-verify --weights "$WEIGHTS" --output "$OUT/drec_verification.json"
+python -m benchmarks figures --results "$OUT" --output "$OUT/figures"
+~~~
+
+Use `--layers 16` and a separate output directory to measure the finer layer configuration. The reference layers are selected from the backend geometry. The deployment probe accepts a native-resolution RGB array in `T,3,H,W` order and produces a ledger of fragmented decode, independent I-frame recovery and loaded modules.
+
+~~~sh
+strace -f -e trace=file -o deployment.strace \
+  python /path/to/pht_tok_deployment.py --weights "$WEIGHTS" \
+  --rgb /path/to/frames.npy --output deployment.json
+~~~
+
+For the released AdapTok control, use the checkpoint directory containing its verified configuration and weights.
+
+~~~sh
+python -m benchmarks compare validation --checkpoint "$ADAPTOK_DIR" --output "$OUT/adaptok-validation"
+python -m benchmarks compare calibration --checkpoint "$ADAPTOK_DIR" --base-weights checkpoints \
+  --weights "$WEIGHTS" --output "$OUT/adaptok-calibration"
 python -m benchmarks figures --results "$OUT" --visuals "$OUT/adaptok-calibration" --output "$OUT/figures"
 ~~~
 
-The historical 4-stage A0 command, predecessor results and archived sensitivity tests are available from `archive/pht-tok-ordered-pre-cleanup`. The current bridge to AdaptiveTokStream is described in the [architecture guide](experiments/pht_tok/architecture.md).
-
-## Original training recipes
-
-Stage 0 ranks and folds channels on Train fit clips. A1–A4 run the original optimization schedules below and write new bundles. The cleanup acceptance uses existing bundles and performs zero optimizer updates.
+## Check the implementation
 
 ~~~sh
-export CKPT="$PWD/.build/pht-tok/reproduced-weights"
-"$PYTHON_BIN" -m benchmarks train --mode stage0 --base-weights "$PHT_WEIGHTS" --out-dir "$CKPT/stage0"
-
-# 3. 训练 A1（仅解冻 Decoder + ReconHead + SmoothPrefixMod）
-"$PYTHON_BIN" -m benchmarks train --mode a1 --backend hts --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/stage0/cvpr2026_video_hts.pth.tar" --out-dir "$CKPT/a1" \
-  --layers 16 --k-ref 4 --num-mids 3 --steps 420 --batch-size 4 --cascade-units 3 --tbptt-chunk 3 \
-  --patch-low 256 --patch-high 384 --lr 5e-5 --tau 0.85 --rgb-weight 1.0
-"$PYTHON_BIN" -m benchmarks train --mode a1 --backend ld --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/stage0/cvpr2026_video_ld.pth.tar" --out-dir "$CKPT/a1" \
-  --layers 16 --k-ref 4 --num-mids 3 --steps 420 --batch-size 4 --cascade-units 16 --tbptt-chunk 4 \
-  --patch-low 256 --patch-high 384 --lr 5e-5 --tau 0.85 --rgb-weight 1.0
-
-# 4. 训练 A2（固定 lambda_q 对照, tau=0.0）与 A3（完整有序潜变量表示, tau=1.0）
-"$PYTHON_BIN" -m benchmarks train --mode a3 --backend hts --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a1/cvpr2026_video_hts.pth.tar" --out-dir "$CKPT/a3_stage2" \
-  --layers 16 --k-ref 8 --num-mids 3 --w-ref 0.20 --w-full 0.60 --tau 1.0 \
-  --steps 750 --batch-size 4 --cascade-units 3 --tbptt-chunk 2 --patch-low 256 --patch-high 512 --lr 3.5e-5 --rgb-weight 1.0
-"$PYTHON_BIN" -m benchmarks train --mode a3 --backend hts --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a3_stage2/cvpr2026_video_hts.pth.tar" --out-dir "$CKPT/a3" \
-  --layers 16 --k-ref 8 --num-mids 3 --w-ref 0.14 --w-full 0.72 --tau 1.0 \
-  --steps 260 --batch-size 4 --cascade-units 3 --tbptt-chunk 2 --patch-low 384 --patch-high 512 --lr 1.2e-5 --rgb-weight 1.0 --seed 2027
-"$PYTHON_BIN" -m benchmarks train --mode a3 --backend ld --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a1/cvpr2026_video_ld.pth.tar" --out-dir "$CKPT/a3" \
-  --layers 16 --k-ref 10 --num-mids 3 --w-ref 0.20 --w-full 0.60 --tau 1.0 \
-  --steps 750 --batch-size 4 --cascade-units 16 --tbptt-chunk 4 --patch-low 256 --patch-high 384 --lr 3.5e-5 --rgb-weight 1.0
-"$PYTHON_BIN" -m benchmarks train --mode a2 --backend hts --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a1/cvpr2026_video_hts.pth.tar" --out-dir "$CKPT/a2" \
-  --layers 16 --k-ref 8 --num-mids 3 --w-ref 0.20 --w-full 0.60 --tau 0.0 \
-  --steps 750 --batch-size 4 --cascade-units 3 --tbptt-chunk 2 --patch-low 256 --patch-high 512 --lr 3.5e-5 --rgb-weight 1.0
-"$PYTHON_BIN" -m benchmarks train --mode a2 --backend ld --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a1/cvpr2026_video_ld.pth.tar" --out-dir "$CKPT/a2" \
-  --layers 16 --k-ref 10 --num-mids 3 --w-ref 0.20 --w-full 0.60 --tau 0.0 \
-  --steps 750 --batch-size 4 --cascade-units 16 --tbptt-chunk 4 --patch-low 256 --patch-high 384 --lr 3.5e-5 --rgb-weight 1.0
-
-# 5. 训练 A4（PHT-Tok-Perceptual，前缀衰减 LPIPS）
-"$PYTHON_BIN" -m benchmarks train --mode a4 --backend hts --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a3/cvpr2026_video_hts.pth.tar" --out-dir "$CKPT/a4" \
-  --layers 16 --k-ref 8 --num-mids 3 --w-ref 0.20 --w-full 0.50 --tau 1.0 \
-  --eta0 0.055 --eta-min-ratio 0.22 --eta-pow 1.1 --steps 450 --batch-size 4 --cascade-units 3 --tbptt-chunk 1 \
-  --patch-low 256 --patch-high 384 --lr 4.5e-5 --rgb-weight 1.0
-"$PYTHON_BIN" -m benchmarks train --mode a4 --backend ld --base-weights "$PHT_WEIGHTS" \
-  --init-ckpt "$CKPT/a3/cvpr2026_video_ld.pth.tar" --out-dir "$CKPT/a4" \
-  --layers 16 --k-ref 10 --num-mids 3 --w-ref 0.20 --w-full 0.50 --tau 1.0 \
-  --eta0 0.055 --eta-min-ratio 0.22 --eta-pow 1.1 --steps 450 --batch-size 4 --cascade-units 12 --tbptt-chunk 3 \
-  --patch-low 256 --patch-high 384 --lr 4.5e-5 --rgb-weight 1.0
+python -m pytest -q -m 'not gpu'
+PHT_WEIGHTS="$PWD/checkpoints" python -m pytest -q -m gpu tests/pht_tok tests/dcvc_uf
+python -m benchmarks drec-verify --ops
+ruff check .
+mypy
 ~~~
+
+The external AdapTok integration test takes `ADAPTOK_OFFICIAL_CHECKPOINT` and `ADAPTOK_OFFICIAL_VIDEO`. The directed mutation suite can be run through `python -m benchmarks mutations --help`.

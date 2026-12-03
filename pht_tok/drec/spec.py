@@ -9,6 +9,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from pht_tok.artifacts import write_json
+from pht_tok.integrity import sha256_file
+
 
 def default_spec_path() -> Path:
     return Path(str(files("pht_tok").joinpath("drec_spec_v1.json")))
@@ -69,10 +72,8 @@ class DrecSpec:
 
 
 def save_drec_spec(spec: DrecSpec, path: Path) -> str:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(spec.to_dict(), indent=2, sort_keys=True) + "\n"
-    path.write_text(payload, encoding="utf-8")
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    write_json(path, spec.to_dict(), sort_keys=True)
+    return sha256_file(path)
 
 
 def load_drec_spec(path: Path | None = None) -> DrecSpec:

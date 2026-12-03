@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cp-adaptok"
-version = "0.2.0"
+name = "pht-tok"
+version = "1.0.0"
 requires-python = ">=3.10"
 dependencies = ["torch", "numpy", "scipy"]
 license-files = ["NOTICE.md", "third_party/DCVC/LICENSE.txt", "third_party/DCVC/NOTICE.txt"]
@@ -28,7 +28,7 @@ include = [
 ]
 
 [tool.setuptools.package-data]
-pht_tok = ["profiles.json", "drec_spec_v1.json"]
+pht_tok = ["manifest.json", "drec_spec_v1.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -43,7 +43,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.mypy]
 python_version = "3.12"
 explicit_package_bases = true
-files = ["pht_tok", "baselines", "common", "benchmarks", "experiments/pht_tok"]
+files = ["pht_tok", "baselines", "common", "benchmarks", "experiments/pht_tok", "scripts"]
 mypy_path = "$MYPY_CONFIG_FILE_DIR/types"
 ignore_missing_imports = true
 exclude = ["^third_party/", "^\\.build/"]

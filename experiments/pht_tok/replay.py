@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -14,36 +15,27 @@ from torch import Tensor
 
 from common.inputs import COHORT, inputs, published_uvg_path, source_clips
 from common.metrics import MetricSuite, metric_hashes
+from experiments.pht_tok.checkpoints import verify_base_weights
+from pht_tok import PHTTok
 from pht_tok.bitstream import Mode
-from pht_tok.codec import PHTDecoder, PHTEncoder, model_identifier
 from pht_tok.config import (
     NATIVE_FRAMES,
     RESET_INTERVAL,
     SKIP_THRESHOLD,
     CodecConfig,
-    checkpoint_directory,
+    official_video_filename,
+    resolve_checkpoint_bundle,
 )
 from pht_tok.media import NATIVE_SHAPE
 from pht_tok.native.adapter import NativeNetworks
 from pht_tok.native.units import NativeSchedule, Unit
 from pht_tok.native.wire import NativeNAL
+from pht_tok.official_adapter import Reference
 from third_party.DCVC.src.utils.transforms import rgb2ycbcr, ycbcr2rgb, ycbcr420_to_444_np
 from third_party.DCVC.src.utils.video_reader import YUV420Reader
 
 HEIGHT, WIDTH = NATIVE_SHAPE
-TRAINED_PROFILES = {"a3": "psnr", "a4": "perceptual"}
 EXPECTED_VALIDATION_READS = {"train": 0, "validation": 174, "test": 0}
-FEATURED_CASES = (
-    ("a3", "hts", 8), ("a3", "hts", 16), ("a3", "ld", 8), ("a3", "ld", 16),
-    ("a4", "hts", 8), ("a4", "ld", 8),
-)
-
-
-def experiment_checkpoint(label: str, backend: str, base: Path, bundles: Path) -> Path:
-    if label in ("native", "a0"):
-        return base
-    profile = TRAINED_PROFILES.get(label)
-    return checkpoint_directory(bundles / label, backend, profile)
 
 
 def load_cohort_sources(split: str) -> tuple[list[Source], dict]:
@@ -137,10 +129,11 @@ def ledger_row(source: Source, unit: Unit, qp: int, method: str, stage: int, siz
 
 
 def aggregate_curves(rows):
-    keys = sorted({(row["method"], row["qp"], row["stage"]) for row in rows})
-    return [{"method": method, "qp": qp, "stage": stage, **summarize([
-        row for row in rows if (row["method"], row["qp"], row["stage"]) == (method, qp, stage)
-    ])} for method, qp, stage in keys]
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["method"], row["qp"], row["stage"]].append(row)
+    return [{"method": method, "qp": qp, "stage": stage, **summarize(groups[method, qp, stage])}
+            for method, qp, stage in sorted(groups)]
 
 
 def official_encode(stock, source, unit, qp, writer):
@@ -158,30 +151,46 @@ class Case:
     backend: str
     mode: Mode | None = None
     reference: int = 0
+    method: str = "native_dcvc"
 
     @classmethod
-    def progressive(cls, backend: str, layers: int, reference: int | None = None) -> Case:
+    def progressive(cls, backend: str, layers: int = 8, reference: int | None = None, *,
+                    method: str = "pht_tok") -> Case:
         config = CodecConfig(backend, layers, reference)
-        return cls(backend, config.mode, config.reference_layers)
+        return cls(backend, config.mode, config.reference_layers, method)
 
     @property
     def name(self) -> str:
-        return f"native_{self.backend}" if self.mode is None else f"pht2_{self.backend}_r{self.reference}"
+        base = f"{self.method}_{self.backend}"
+        return base if self.mode is None else f"{base}_L{self.mode.layers}"
 
     def units(self, count: int) -> list[Unit]:
         return list(NativeSchedule(NATIVE_FRAMES[self.backend], reset_interval=RESET_INTERVAL).units(count))
 
 
+def native_cases(base_weights: Path, weights: Path, backend: str):
+    yield base_weights, Case(backend)
+    yield weights, Case(backend, method="matched_native")
+
+
 class Endpoints:
-    def __init__(self, weights, case):
-        build = partial(NativeNetworks, weights, case.backend, SKIP_THRESHOLD)
-        self.native_tx = build()
-        self.native_rx = build()
+    def __init__(self, weights, case: Case):
         self.case = case
         if case.mode is not None:
-            identity = model_identifier(weights, SKIP_THRESHOLD, case.backend)
-            self.tx = PHTEncoder(build(), identity, backend=case.backend)
-            self.rx = PHTDecoder(build(), identity, backend=case.backend)
+            endpoint = PHTTok(case.backend, weights, layers=case.mode.layers, reference_layers=case.reference)
+            self.weight_hashes = endpoint.weight_hashes
+            self.tx = endpoint.create_pht_encoder()
+            self.rx = endpoint.create_pht_decoder()
+        else:
+            if case.method == "native_dcvc":
+                verified = verify_base_weights(weights, "image", case.backend)
+                self.weight_hashes = (verified["image"], verified[case.backend])
+                filename = official_video_filename(case.backend)
+            else:
+                _, _, self.weight_hashes = resolve_checkpoint_bundle(weights, case.backend, SKIP_THRESHOLD)
+                filename = None
+            build = partial(NativeNetworks, weights, case.backend, SKIP_THRESHOLD, video_filename=filename)
+            self.native_tx, self.native_rx = build(), build()
         self.reset()
 
     def reset(self):
@@ -229,17 +238,24 @@ def native_rd(source, endpoints, qp, quality):
     return score_clip(source, units, list(map(len, packets)), frames, qp, endpoints.case.name, 1, quality)
 
 
+def committed_reference(peer) -> Reference:
+    reference = peer.adapter.reference
+    if reference is None:
+        raise RuntimeError("expected a committed reference")
+    return reference
+
+
 def exact_tuple(left, right, label):
     if not all(torch.equal(a, b) for a, b in zip(left, right, strict=True)):
         raise ValueError(f"strict comparison failed for {label}")
 
 
-def verify_full(ep, session, source, unit, expected, received):
+def verify_full(ep, native, session, source, unit, expected, received):
     exact_tuple(received, clone_frames(expected, unit, source), "native reconstruction")
-    native_state = ep.native_rx.video.proxy.audit_reference(unit.intra or unit.reset)
-    exact_tuple(ep.rx.adapter.reference.tensors, native_state, "official reference tensors")
+    native_state = native.native_rx.video.proxy.audit_reference(unit.intra or unit.reset)
+    exact_tuple(committed_reference(ep.rx).tensors, native_state, "official reference tensors")
     if not unit.intra:
-        z, y, indexes, keep = ep.native_rx.video.proxy.pht_symbols(False)
+        z, y, indexes, keep = native.native_rx.video.proxy.pht_symbols(False)
         pz, _, pindexes, pkeep = ep.rx.adapter.proxy.pht_symbols(False)
         exact_tuple((pz, session.residuals(), pindexes, pkeep), (z, y, indexes, keep),
                     "physically decoded native integers, indexes and skip mask")

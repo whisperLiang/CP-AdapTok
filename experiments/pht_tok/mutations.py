@@ -33,7 +33,7 @@ class Mutation:
 
 MUTATIONS = (
     Mutation("wrong_default_reference_cut", "pht_tok/config.py", '("ld", 8): 5', '("ld", 8): 1',
-             "test_api_inputs.py::test_profile_resolves_recommended_layers_and_reference"),
+             "test_unified_api.py::test_progressive_config_resolves_reference"),
     Mutation("repeat_frame", "pht_tok/native/adapter.py", "torch.cat((frames, tail))",
              "torch.cat((frames[:1].expand_as(frames), tail))",
              "test_codec.py::test_assemble_preserves_input_order_and_pads_only_the_tail", True),

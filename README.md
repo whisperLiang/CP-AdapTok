@@ -1,66 +1,50 @@
 # PHT-Tok
 
-PHT-Tok uses ordered regions of the quantized DCVC-UF latent to encode a video unit once and progressively reconstruct it from real byte prefixes. The decoder processes newly arrived entropy records and anchors the next unit to a fixed, negotiated prefix. Independent CUDA sender and receiver instances can switch display budgets without changing that reference.
+Progressive Hierarchical Tokenization for Real-Time Video Streaming uses ordered regions of the quantized DCVC-UF latent to encode each video unit once. The decoder processes newly arrived entropy records and anchors the next unit to a fixed reference prefix. Sender and receiver can vary the displayed prefix without changing the reference.
 
-## Production
+## Backends
 
-### Backends and weights
+| Model | Backend | Predicted frames per unit | Reference at 8 layers | Reference at 16 layers |
+|---|---|---:|---:|---:|
+| PHT-Tok-LD | `ld` | 1 | 5 | 10 |
+| PHT-Tok-HT-S | `hts` | 8 | 4 | 8 |
 
-| Backend | Coded prediction unit | PSNR profile (A3) | Perceptual profile (A4) |
-|---|---:|---:|---:|
-| LD | 1 frame | 8 stages, reference 5 | 8 stages, reference 5 |
-| HT-S | 8 frames | 16 stages, reference 8 | 8 stages, reference 4 |
+Both backends default to eight layers. HT-S pads a short final coding unit and returns its valid frames. The input and reconstruction retain their spatial resolution.
 
-Both backends support 8 and 16 stages. The 16-stage reference is 10 for LD and 8 for HT-S. The 16-stage A4 runs remain exploratory. Native 1920×1080 inputs have no spatial resizing. HT-S may pad the final unit and return its valid frames only.
+## Install and run
 
-### Install and build
+Build the native extensions against the deployment PyTorch and CUDA ABI. Install the `pht-tok` wheel with the `cli` extra for video or image-sequence input. The wheel includes the pinned DCVC-UF Python runtime, the [weight manifest](pht_tok/manifest.json), and the [DREC specification](pht_tok/drec_spec_v1.json). [Build and deployment instructions](reproduction_commands.md#build-the-production-environment)
 
-Build from a Git checkout with the pinned DCVC submodule. Use the reference CUDA toolkit, CUTLASS checkout and PyTorch wheel in the [reproduction commands](reproduction_commands.md).
-
-~~~sh
-git submodule update --init third_party/DCVC
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu130
-python -m pip install -r native/requirements.txt
-python -m pip install '.[cli]'
-export CUDA_HOME=/path/to/cuda-13.0
-export CUTLASS_HOME=/path/to/pinned/cutlass
-bash native/build.sh dual
-export PYTHONPATH="$PWD/.build/pht-tok/dual/site"
-~~~
-
-For an independent deployment, install the Python wheel and place the extensions from the matching build's `dual/site` in the deployment environment's site-packages. The wheel includes the pinned DCVC Python runtime and the [production profile checksums](pht_tok/profiles.json). Use the `cli` extra for image sequences and video containers. See the [wheel and clean-build commands](reproduction_commands.md#build-the-production-environment).
-
-Put the official `cvpr2026_image.pth.tar` and the selected `cvpr2026_video_ld.pth.tar` or `cvpr2026_video_hts.pth.tar` in the same directory. Point `psnr` at the A3 bundle or `perceptual` at A4. The runtime verifies both files and computes the original model ID in one scan. For an explicit research or official bundle, omit the profile.
+Place `cvpr2026_image.pth.tar` and either `pht_tok_ld.pth.tar` or `pht_tok_hts.pth.tar` in `weights/pht_tok/`. The runtime verifies their contents against the packaged manifest and derives the wire model ID in the same scan. The `drec` precision additionally requires a calibration entry for each checkpoint digest.
 
 ~~~sh
-python -m pht_tok --backend ld --profile psnr --layers 8 --reference-layers 5 \
-  --checkpoint /path/to/a3 --input /path/to/video.mp4 --qp 32 --device cuda \
-  --output .build/pht-tok/demo
+pht-tok --backend hts --checkpoint weights/pht_tok \
+  --input /path/to/video.mp4 --qp 32 --output /path/to/access-units
 ~~~
 
 ~~~python
 from pht_tok import PHTTok
 
-sender = PHTTok(backend="hts", mode="progressive", precision="drec", profile="psnr", layers=16, reference_layers=8, checkpoint="/path/to/a3")
-receiver = PHTTok(backend="hts", mode="progressive", precision="drec", profile="psnr", layers=16, reference_layers=8, checkpoint="/path/to/a3")
+sender = PHTTok("hts", "weights/pht_tok")
+receiver = PHTTok("hts", "weights/pht_tok")
 
 receiver.decode(sender.encode(rgb[:1], qp=32).data)
-chunk = sender.encode(rgb[1:9], qp=32)
-end = chunk.prefix_boundaries[sender.reference_layers - 1]
-preview = receiver.decode(chunk.data[:end])
-full = receiver.decode(chunk.data[end:], new_unit=False, offset=end)
+unit = sender.encode(rgb[1:9], qp=32)
+end = unit.prefix_boundaries[sender.reference_layers - 1]
+preview = receiver.decode(unit.data[:end])
+full = receiver.decode(unit.data[end:], new_unit=False, offset=end)
 ~~~
 
-`rgb` has shape `T,3,H,W`. Use `uint8` or floating point RGB in [0, 1]. `mode` selects `"progressive"` (PHT2) or `"native"` (DCVC-UF NAL); `precision` selects `"fp16"` or deterministic cross-GPU `"drec"` (INT16 fixed-point reference & entropy core). Native DCVC-UF CLI control uses `--mode native` with `--profile official` (or `psnr`/`perceptual` for matched controls).
+Use `uint8` or floating-point RGB in [0, 1] with shape `T,3,H,W`. The default precision is `fp16`. Pass `precision="drec"` for the INT16 reference and entropy core. [Wire and application integration](experiments/pht_tok/architecture.md)
 
-## Research
+## Training and evaluation
 
-- Stage 0 and A1–A4 use `python -m benchmarks train`. The six production evaluation configurations share `evaluate`, `runtime`, `network`, `compare` and `figures`. [Experiment guide](experiments/pht_tok/README.md)
-- Published full PSNR BD-Rate on 174 native Validation frames was −0.25% and −0.04% for A3 HT-S L8/L16, +1.56% and +2.58% for A3 LD L8/L16, and +4.14% / +6.12% for A4 HT-S / LD L8. [Published A0–A4 evidence](results/pht_tok/ordered/final_report.md)
-- The cleanup report records the same-host byte, reconstruction, reference, rate–distortion and timing gates. [Cleanup acceptance](results/cleanup/final_report.md)
+~~~sh
+python -m benchmarks train --backend ld --base-weights checkpoints --output weights/pht_tok
+python -m benchmarks train --backend hts --base-weights checkpoints --output weights/pht_tok
+python -m benchmarks seal --weights weights/pht_tok --base-weights checkpoints
+~~~
 
-Research inputs are selected from the frozen Train fit, Calibration holdout and Validation manifests. Test paths and frame identities are sealed by the research readers before pixel decoding. Rate–distortion, dynamic replay and figure generation run from the research checkout. [Reproduction commands](reproduction_commands.md#zero-update-evaluation)
+Training resumes from the last completed internal phase. Sealing calibrates DREC on frozen Train holdouts and writes matching weight manifests. Evaluation reports Native DCVC-UF, Matched Native, PHT-Tok Full-only, and PHT-Tok Progressive. Dynamic replay adds the Oracle reference policy and records both deadline-penalized PSNR and the LPIPS of frames presented on time. [Experiment guide](experiments/pht_tok/README.md)
 
-## Compatibility
-
-The PHT2 mode values and the original HT-S PHT1 I-frame marker remain valid. The decoder accepts incremental fragments at their original offsets and commits the negotiated reference prefix before using it for prediction. Same-host reference equivalence was measured at zero tolerance on the pinned stack. Cross-GPU floating-point equivalence depends on the native runtime and remains outside that guarantee. The AdaptiveTokStream pin migration uses `pht_tok.native`, the packaged profile API and `native/build.sh`. [Wire and downstream contract](experiments/pht_tok/architecture.md)
+The original ablation artifacts and checkpoints ledger are versioned at `archive/pht-tok-ordered-final`. Current ledgers are generated under `results/pht_tok/`. [Reproduction commands](reproduction_commands.md)

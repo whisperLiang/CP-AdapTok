@@ -8,14 +8,17 @@ from pathlib import Path
 import torch
 
 from common.artifacts import write_csv, write_json
-from common.inputs import json_at
-from common.paths import ROOT
-from experiments.pht_tok.replay import FEATURED_CASES, Case, Endpoints, experiment_checkpoint, uvg_source
-from pht_tok.config import QP_RANGE
+from experiments.pht_tok.replay import Case, Endpoints, native_cases, uvg_source
+from pht_tok.config import NATIVE_FRAMES, QP_RANGE
 from pht_tok.timing import distribution, timed
 from third_party.DCVC.src.utils.common import set_torch_env
 
 STEADY_START = 33  # I plus four eight-frame P chunks, matched across both backends.
+H100_REFERENCE = {
+    "ld": (232.12133205697342, 128.95306478121222, 82.89914054265786, 6879890944),
+    "hts": (563.3027527012705, 300.7618959397823, 196.073296317568, 10165809664),
+}
+RUNTIME_TOLERANCE = 0.03
 
 
 def apply_fragment(session, data):
@@ -115,6 +118,23 @@ def summarize_runtime(rows):
     return summary
 
 
+def h100_comparison(rows: list[dict]) -> dict:
+    by_method = {row["method"]: row for row in rows}
+    backends = {}
+    for backend, reference in H100_REFERENCE.items():
+        measured = by_method[Case.progressive(backend).name]
+        metrics = {}
+        keys = ("encode_fps", "decode_fps", "serial_fps", "peak_gpu_bytes")
+        for key, baseline in zip(keys, reference, strict=True):
+            actual = measured[key]
+            ratio = actual / baseline
+            passed = ratio <= 1 + RUNTIME_TOLERANCE if key == "peak_gpu_bytes" else ratio >= 1 - RUNTIME_TOLERANCE
+            metrics[key] = {"reference": baseline, "measured": actual, "ratio": ratio, "pass": passed}
+        backends[backend] = {"metrics": metrics, "pass": all(row["pass"] for row in metrics.values())}
+    return {"backends": backends, "tolerance": RUNTIME_TOLERANCE,
+            "pass": all(row["pass"] for row in backends.values())}
+
+
 def prefix_latencies(ep: Endpoints, source, units, qp: int) -> list[dict]:
     ep.reset()
     rows = []
@@ -156,25 +176,32 @@ def api_probe(ep, source, units, qp):
     return dict(zip(names, counts, strict=True)) | {"includes_measurement_synchronizes": True}
 
 
-def runtime_suite(base_weights: Path, ckpt_root: Path, uvg: Path, output: Path,
-                  repetitions: int, qp: int, *, diagnostics: bool = False) -> None:
+def runtime_suite(base_weights: Path, weights: Path, uvg: Path, output: Path,
+                  repetitions: int, qp: int, layers: int, *, diagnostics: bool = False) -> None:
     source = uvg_source(uvg, 129)
-    specs = [(f"native_{backend}", base_weights, Case(backend)) for backend in ("hts", "ld")]
-    specs.extend((f"{label}_{backend}_L{layers}", experiment_checkpoint(label, backend, base_weights, ckpt_root),
-                  Case.progressive(backend, layers)) for label, backend, layers in (
-        *(("a0", backend, layers) for backend in ("hts", "ld") for layers in (8, 16)), *FEATURED_CASES,
-    ))
+    specs = [(directory, case) for backend in NATIVE_FRAMES for directory, case in native_cases(base_weights, weights, backend)]
+    specs.extend((weights, Case.progressive(backend, layers)) for backend in NATIVE_FRAMES)
     details, metrics = [], []
     prefixes: list[dict] = []
     profiles = {}
-    for name, weights, case in specs:
-        ep, load_ms = timed(Endpoints, weights, case)
+    for directory, case in specs:
+        name = case.name
+        ep, load_ms = timed(Endpoints, directory, case)
         units = case.units(len(source.rgb))
         for increment in (False, True) if case.mode is not None else (False,):
             method = name + ("_incremental" if increment else "")
             rows = [row | {"method": method} for row in runtime_rows(ep, source, units, qp, increment, repetitions)]
             details.extend(rows)
-            metrics.append(summarize_runtime(rows) | {"model_load_ms": load_ms, "cold_first_ms": rows[0]["first_display_ms"]})
+            summary = summarize_runtime(rows) | {
+                "model_load_ms": load_ms,
+                "cold_first_ms": rows[0]["first_display_ms"],
+                "intra_sha256": ep.weight_hashes[0],
+                "video_sha256": ep.weight_hashes[1],
+            }
+            metrics.append(summary)
+            if case.mode is not None and not increment:
+                full = Case.progressive(case.backend, case.mode.layers, method="pht_tok_full")
+                metrics.append(summary | {"method": full.name, "shared_full_decode_timing": name})
         if diagnostics:
             profiles[name] = {"kernels": kernel_time(ep, source, units, qp), "cuda_api": api_probe(ep, source, units, qp)}
         if case.mode is not None:
@@ -183,13 +210,14 @@ def runtime_suite(base_weights: Path, ckpt_root: Path, uvg: Path, output: Path,
         ep.reset()
         del ep
 
-    historic = json_at(ROOT / "configs/pht_tok/historical_runtime.json")
-    write_csv(output / "throughput.csv", metrics + historic["metrics"])
+    write_csv(output / "throughput.csv", metrics)
     write_csv(output / "latency.csv", details)
     write_csv(output / "prefix_latency.csv", prefixes)
+    if layers == 8 and qp == 32 and "H100" in torch.cuda.get_device_name():
+        write_json(output / "runtime_acceptance.json", h100_comparison(metrics))
     write_json(output / "runtime_diagnostics.json", {
         "resolution": [1080, 1920], "capture_fps": source.fps, "qp": qp, "repetitions": repetitions,
-        "first_steady_frame": STEADY_START, "gpu_kernel_profile": profiles,
+        "first_steady_frame": STEADY_START, "gpu_kernel_profile": profiles, "layers": layers,
         "timing": "CUDA-synchronized wall time, preloaded input, batch 1. Prefix breakdown is a separate run.",
     })
 
@@ -198,10 +226,11 @@ def runtime_suite(base_weights: Path, ckpt_root: Path, uvg: Path, output: Path,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-weights", type=Path, required=True)
-    parser.add_argument("--ckpt-root", type=Path, required=True)
+    parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--uvg", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qp", type=int, choices=QP_RANGE, default=32)
+    parser.add_argument("--layers", type=int, choices=(8, 16), default=8)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--diagnostics", action="store_true", help="profile kernel durations and optional CUDA API counters")
     args = parser.parse_args()
@@ -209,7 +238,7 @@ def main() -> None:
         parser.error("--repetitions must be positive")
     set_torch_env()
     with torch.cuda.stream(torch.cuda.Stream()):
-        runtime_suite(args.base_weights, args.ckpt_root, args.uvg, args.output, args.repetitions, args.qp,
+        runtime_suite(args.base_weights, args.weights, args.uvg, args.output, args.repetitions, args.qp, args.layers,
                       diagnostics=args.diagnostics)
 
 

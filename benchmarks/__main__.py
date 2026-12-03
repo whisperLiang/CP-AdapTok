@@ -12,7 +12,7 @@ SUITES = {
     "compare": "experiments.pht_tok.compare",
     "figures": "experiments.pht_tok.figures",
     "mutations": "experiments.pht_tok.mutations",
-    "drec-calibrate": "experiments.pht_tok.drec.calibrate",
+    "seal": "experiments.pht_tok.drec.calibrate",
     "drec-verify": "experiments.pht_tok.drec.verify",
     "dcvc": "baselines.dcvc_uf.evaluate",
     "adaptok": "baselines.adaptok.cli",

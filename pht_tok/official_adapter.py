@@ -168,6 +168,3 @@ class LDBackend(NativeBackend):
 
     def display_feature(self) -> list[Tensor]:
         return [self.proxy.pht_display()]
-
-
-HTSAdapter = HTSBackend
