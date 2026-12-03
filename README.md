@@ -48,3 +48,14 @@ python -m benchmarks seal --weights weights/pht_tok --base-weights checkpoints
 Training resumes from the last completed internal phase. Sealing calibrates DREC on frozen Train holdouts and writes matching weight manifests. Evaluation reports Native DCVC-UF, Matched Native, PHT-Tok Full-only, and PHT-Tok Progressive. Dynamic replay adds the Oracle reference policy and records both deadline-penalized PSNR and the LPIPS of frames presented on time. [Experiment guide](experiments/pht_tok/README.md)
 
 The original ablation artifacts and checkpoints ledger are versioned at `archive/pht-tok-ordered-final`. Current ledgers are generated under `results/pht_tok/`. [Reproduction commands](reproduction_commands.md)
+
+## Sealed 1080p results
+
+QP 32 on 174 Validation frames with all eight layers delivered. Equal-LPIPS rate and PSNR BD-Rate use official Native DCVC-UF as the reference.
+
+| Model | Physical Mbps | Pooled PSNR (dB) | LPIPS-Alex | DISTS | PSNR BD-Rate | Equal-LPIPS rate |
+|---|---:|---:|---:|---:|---:|---:|
+| PHT-Tok-LD | 1.715 | 30.17 | 0.2320 | 0.1549 | +7.45% | −54.64% |
+| PHT-Tok-HT-S | 1.403 | 27.84 | 0.2760 | 0.1761 | +4.73% | −62.50% |
+
+On H100 at the same layer count, LD and HT-S reached 83.14 and 193.39 serial frames per second on UVG ShakeNDry. In five dynamic traces, the progressive policy lowered on-time LPIPS relative to Full-only while presenting fewer frames by their deadlines. [Acceptance report](results/pht_tok/final_report.md) · [Validation curves](results/pht_tok/validation_curves.csv) · [Dynamic replay](results/pht_tok/dynamic_network.csv)

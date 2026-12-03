@@ -1,0 +1,28 @@
+{
+  "ops": {
+    "device": "NVIDIA H100 PCIe",
+    "cases": 16,
+    "mismatches": 0,
+    "sha256": "8e138971ada35af574ad1cebb77f51ab2b70ed27ea9e90bda95230f1c7b379b1"
+  },
+  "peers": {
+    "ld": {
+      "units": 35,
+      "layers": 16,
+      "references_match": true,
+      "symbols_match": true,
+      "wire_sha256": "1b9a64d11c2bac87d058acf5f5c43748e985a42322809e1e4c8be4188cc1bc81",
+      "symbols_sha256": "b9822390330cfcf716f167e668a657bfb39b664ab2eba7a1f02f8e8b1ff148df",
+      "reference_sha256": "11b44b547e886d7d3e5119aa9a5f85572478e4ffe2a2ddd8bf17bdc85e4b56c4"
+    },
+    "hts": {
+      "units": 7,
+      "layers": 16,
+      "references_match": true,
+      "symbols_match": true,
+      "wire_sha256": "bae09f172ee9e72c46b77b7785740e1e159c6a283f6df2d09448c221e0a052d0",
+      "symbols_sha256": "d094f3c63586030721a93a5c509b04c858a637cbe1bd01765dd2a02ec474147f",
+      "reference_sha256": "ca6e35847b2c7168eb3c2b1c4e9ca59c05b64619d5fc6d270caf9d4ee314cafe"
+    }
+  }
+}

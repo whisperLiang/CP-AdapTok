@@ -1,0 +1,82 @@
+[
+  {
+    "name": "repeat_frame",
+    "witness": "test_codec.py::test_assemble_preserves_input_order_and_pads_only_the_tail",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        _, _, frames = peers\n        assembled = assemble(frames[:3]).reshape(8, 3, *frames.shape[-2:])\n>       assert torch.equal(assembled[:3], frames[:3])\nE       AssertionError: assert False\nE        +  where False = <built-in method equal of type object at 0x77df415d6c20>(tensor([[[[ 0.2031,  0.4629, -0.2559,  ..., -0.3862,  0.1680,  0.1772],\\n          [-0.3467, -0.2749, -0.4937,  ...,  0...          [-0.2107, -0.2986, -0.1970,  ...,  0.3843, -0.3037, -0.3945]]]],\\n       device='cuda:0', dtype=torch.float16), tensor([[[[ 0.2031,  0.4629, -0.2559,  ..., -0.3862,  0.1680,  0.1772],\\n          [-0.3467, -0.2749, -0.4937,  ...,  0...          [ 0.4028, -0.2449,  0.0405,  ...,  0.1221,  0.0566,  0.3145]]]],\\n       device='cuda:0', dtype=torch.float16))\nE        +    where <built-in method equal of type object at 0x77df415d6c20> = torch.equal\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py:33: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_assemble_preserves_input_order_and_pads_only_the_tail\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 5.66s"
+  },
+  {
+    "name": "reset_each_reference",
+    "witness": "test_native.py",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "                official_z, official_y, official_indexes, official_skip = stock.video.proxy.pht_symbols(False)\n>               assert torch.equal(analysis.hyper, official_z)\nE               AssertionError: assert False\nE                +  where False = <built-in method equal of type object at 0x7656d59d6c20>(tensor([[[[ 1,  1],\\n          [ 1,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,  1],\\n          [ 1,...         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]]]], device='cuda:0', dtype=torch.int8), tensor([[[[ 1,  1],\\n          [ 1,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[-1,  1],\\n          [ 1,...         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]]]], device='cuda:0', dtype=torch.int8))\nE                +    where <built-in method equal of type object at 0x7656d59d6c20> = torch.equal\nE                +    and   tensor([[[[ 1,  1],\\n          [ 1,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,  1],\\n          [ 1,...         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]]]], device='cuda:0', dtype=torch.int8) = NativeSymbols(hyper=tensor([[[[ 1,  1],\\n          [ 1,  0]],\\n\\n         [[ 0,  0],\\n          [ 0,  0]],\\n\\n         [[ 0,..., device='cuda:0',\\n       dtype=torch.int16), keep=tensor([True, True, True,  ..., True, True, True], device='cuda:0')).hyper\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_native.py:42: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_native.py::test_official_cuda_symbols_replay_on_independent_peer\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 7.80s"
+  },
+  {
+    "name": "read_next_frame",
+    "witness": "test_codec.py::test_one_encoder_call_and_chunk_causality_with_shared_backing_storage",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        future = tx.encode_chunk_once(changed_future[1:9], 32, 1, 2, commit=False)\n>       assert original.data == future.data\nE       AssertionError: assert b'PHT2test-id...EX6\\x18\\xdd(1' == b'PHT2test-id...e\\xa0\\xf8\\xc8'\nE         \nE         At index 39 diff: b'$' != b'('\nE         Use -v to get more diff\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py:87: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_one_encoder_call_and_chunk_causality_with_shared_backing_storage\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 6.41s"
+  },
+  {
+    "name": "need_hidden_full_stream",
+    "witness": "test_codec.py::test_incremental_decode_refresh_and_reference_loss",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "    @torch.inference_mode()\n    def reconstruct(self) -> list[Tensor]:\n        self._active()\n        if not self.stage:\n>           raise MissingReference(\"no complete display prefix\")\nE           pht_tok.codec.MissingReference: no complete display prefix\n\npht_tok/codec.py:276: MissingReference\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_incremental_decode_refresh_and_reference_loss[6-4]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 6.42s"
+  },
+  {
+    "name": "repeat_encoder",
+    "witness": "test_codec.py::test_one_encoder_call_and_chunk_causality_with_shared_backing_storage",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        tx.encode_intra(frames[:1], 32, 0)\n        with patch.object(tx.adapter, \"encode_chunk\", wraps=tx.adapter.encode_chunk) as analysis:\n            original = tx.encode_chunk_once(frames[1:9], 32, 1, 2, commit=False)\n>       assert analysis.call_count == 1\nE       AssertionError: assert 2 == 1\nE        +  where 2 = <MagicMock name='encode_chunk' id='131875361598032'>.call_count\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py:83: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_one_encoder_call_and_chunk_causality_with_shared_backing_storage\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 5.85s"
+  },
+  {
+    "name": "decode_old_layers_again",
+    "witness": "test_codec.py::test_incremental_decode_refresh_and_reference_loss",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        assert layout is not None\n        start = self.stage\n>       peer.entropy.bank.decode_masked_batch(\n            batch, start, self._indexes, self._keep, self._dense_u16, layout.plan, header.mode.layers,\n        )\nE       ValueError: invalid or truncated PHT rANS record\n\npht_tok/codec.py:242: ValueError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_incremental_decode_refresh_and_reference_loss[6-4]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 6.07s"
+  },
+  {
+    "name": "pretend_full_synthesis_on_prefix",
+    "witness": "test_ordered_prefix.py::test_sixteen_layer_dyadic_nesting_and_prefix_mod",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": ">           assert not torch.equal(low_mod.frames, stock_low.frames)\nE           AssertionError: assert not True\nE            +  where True = <built-in method equal of type object at 0x7b97f15d6c20>(tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.5801,  ..., 0.5464, 0.5..., 0.5132, 0.4490, 0.4106],\\n          [0.4639, 0.5005, 0.5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0'), tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.5801,  ..., 0.5464, 0.5..., 0.5132, 0.4490, 0.4106],\\n          [0.4639, 0.5005, 0.5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0'))\nE            +    where <built-in method equal of type object at 0x7b97f15d6c20> = torch.equal\nE            +    and   tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.5801,  ..., 0.5464, 0.5..., 0.5132, 0.4490, 0.4106],\\n          [0.4639, 0.5005, 0.5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0') = DecodeResult(frames=tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.580...5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0'), stage=4, reference_committed=True, consumed_bytes=258).frames\nE            +    and   tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.5801,  ..., 0.5464, 0.5..., 0.5132, 0.4490, 0.4106],\\n          [0.4639, 0.5005, 0.5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0') = DecodeResult(frames=tensor([[[[0.6465, 0.5278, 0.6797,  ..., 0.4697, 0.5493, 0.6421],\\n          [0.6748, 0.4546, 0.580...5264,  ..., 0.5664, 0.5684, 0.4932]]]],\\n       device='cuda:0'), stage=4, reference_committed=True, consumed_bytes=258).frames\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_ordered_prefix.py:153: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_ordered_prefix.py::test_sixteen_layer_dyadic_nesting_and_prefix_mod[ld-4-7-1]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 16.05s"
+  },
+  {
+    "name": "allow_unconfirmed_reference",
+    "witness": "test_codec.py::test_incremental_decode_refresh_and_reference_loss",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        assert layout is not None\n        start = self.stage\n>       peer.entropy.bank.decode_masked_batch(\n            batch, start, self._indexes, self._keep, self._dense_u16, layout.plan, header.mode.layers,\n        )\nE       ValueError: invalid or truncated PHT rANS record\n\npht_tok/codec.py:243: ValueError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_codec.py::test_incremental_decode_refresh_and_reference_loss[6-4]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 6.37s"
+  },
+  {
+    "name": "allow_wrong_backend",
+    "witness": "test_backends.py::test_backend_mismatch_and_truncated_header_precede_native_decoding",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        records = parser.append_bytes(anchor.data)\n        other = Mode.INTRA if mode is Mode.LD_MASK else Mode.LD_INTRA\n        header = replace(ChunkHeader.unpack(anchor.data[:HEADER_BYTES]), mode=other)\n>       with pytest.raises(CorruptStream, match=\"backend\"):\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       Failed: DID NOT RAISE CorruptStream\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_backends.py:122: Failed\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_backends.py::test_backend_mismatch_and_truncated_header_precede_native_decoding[peers0]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 5.51s"
+  },
+  {
+    "name": "allow_polluted_reference",
+    "witness": "test_backends.py::test_modified_reference_is_rejected_and_an_i_frame_recovers",
+    "gpu": true,
+    "killed": true,
+    "returncode": 1,
+    "result": "        rx.adapter.reference.tensors[0].zero_()\n>       with pytest.raises(ValueError, match=\"reference tensors\"):\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: Regex pattern did not match.\nE         Expected regex: 'reference tensors'\nE         Actual message: 'invalid or truncated PHT rANS record'\n\n/home/whisperliang/CP-AdapTok/tests/pht_tok/test_backends.py:135: AssertionError\n=========================== short test summary info ============================\nFAILED ../../home/whisperliang/CP-AdapTok/tests/pht_tok/test_backends.py::test_modified_reference_is_rejected_and_an_i_frame_recovers[peers0]\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n1 failed in 5.59s"
+  }
+]

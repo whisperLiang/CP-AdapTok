@@ -1,0 +1,64 @@
+{
+  "backends": {
+    "ld": {
+      "metrics": {
+        "encode_fps": {
+          "reference": 232.12133205697342,
+          "measured": 232.91149116262295,
+          "ratio": 1.0034040779390996,
+          "pass": true
+        },
+        "decode_fps": {
+          "reference": 128.95306478121222,
+          "measured": 129.29511727754354,
+          "ratio": 1.0026525348343729,
+          "pass": true
+        },
+        "serial_fps": {
+          "reference": 82.89914054265786,
+          "measured": 83.1412731392324,
+          "ratio": 1.0029208094919868,
+          "pass": true
+        },
+        "peak_gpu_bytes": {
+          "reference": 6879890944,
+          "measured": 5982387712,
+          "ratio": 0.8695468810035836,
+          "pass": true
+        }
+      },
+      "pass": true
+    },
+    "hts": {
+      "metrics": {
+        "encode_fps": {
+          "reference": 563.3027527012705,
+          "measured": 563.4128607515719,
+          "ratio": 1.0001954686885044,
+          "pass": true
+        },
+        "decode_fps": {
+          "reference": 300.7618959397823,
+          "measured": 294.46106654521384,
+          "ratio": 0.9790504399672025,
+          "pass": true
+        },
+        "serial_fps": {
+          "reference": 196.073296317568,
+          "measured": 193.38873300995297,
+          "ratio": 0.9863083685640343,
+          "pass": true
+        },
+        "peak_gpu_bytes": {
+          "reference": 10165809664,
+          "measured": 8105094144,
+          "ratio": 0.7972895826195158,
+          "pass": true
+        }
+      },
+      "pass": true
+    }
+  },
+  "tolerance": 0.03,
+  "pass": true
+}
