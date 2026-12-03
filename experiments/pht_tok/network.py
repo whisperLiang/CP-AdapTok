@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -17,13 +18,16 @@ from experiments.pht_tok.replay import (
     Case,
     Endpoints,
     Quality,
+    Source,
     clone_frames,
     committed_reference,
     exact_tuple,
     load_cohort_sources,
     native_cases,
 )
+from pht_tok.bitstream import Chunk
 from pht_tok.config import EVALUATION_QPS, NATIVE_FRAMES
+from pht_tok.native.units import Unit
 from pht_tok.streaming import Observation, RateTrace, Transport, goodput_at, network_sizes, select_prefix
 from third_party.DCVC.src.utils.common import set_torch_env
 
@@ -103,7 +107,35 @@ def oracle_prefix(ep, packet, source, unit, trace, link_ready, decoder_ready, de
     return max(zip(values, elig, strict=True), key=lambda pt: (pt[0], -pt[1]))[1]
 
 
-def session_replay(ep, source, trace, timing, models, quality, oracle_quality=None):
+def decode_delivered(ep: Endpoints, source: Source, unit: Unit, wire: bytes, stage: int, boundaries: tuple[int, ...]):
+    if ep.case.mode is None:
+        return clone_frames(ep.decode_native(unit, wire), unit, source)
+    frames = ep.decode_progressive(wire[:boundaries[stage - 1]])
+    exact_tuple(committed_reference(ep.tx).tensors, committed_reference(ep.rx).tensors, "network reference state")
+    return frames
+
+
+def packet_for_delivery(
+    ep: Endpoints,
+    source: Source,
+    unit: Unit,
+    qp: int,
+    choose: Callable[[Chunk, int], int],
+) -> tuple[bytes, tuple[int, ...], int, int]:
+    if ep.case.mode is None:
+        raw = ep.encode_native(source, unit, qp)
+        return raw, (len(raw),), 1, len(raw)
+    packet = ep.encode_progressive(source, unit, qp)
+    minimum = 1 if unit.intra else minimum_delivery_stage(ep.case)
+    reference = 1 if unit.intra else ep.case.reference
+    boundaries = packet.prefix_boundaries[:choose(packet, minimum)]
+    return packet.prefix(max_bytes=boundaries[-1]), boundaries, minimum, boundaries[reference - 1]
+
+
+def session_replay(
+    ep: Endpoints, source: Source, trace: RateTrace, timing: tuple[float, float], models: dict, quality: Quality,
+    oracle_quality: Quality | None = None,
+):
     ep.reset()
     transport = Transport(trace, seed=272026, rtt_seconds=RTT)
     enc_seconds, dec_seconds = timing
@@ -122,37 +154,22 @@ def session_replay(ep, source, trace, timing, models, quality, oracle_quality=No
         ) * estimate / 8
         qp = choose_qp(models, unit, budget)
         enc_free = start + enc_seconds
-        if ep.case.mode is None:
-            wire = ep.encode_native(source, unit, qp)
-            boundaries = (len(wire),)
-            min_stage = 1
-        else:
-            packet = ep.encode_progressive(source, unit, qp)
-            boundaries = packet.prefix_boundaries
-            min_stage = 1 if unit.intra else minimum_delivery_stage(ep.case)
+        def choose(packet: Chunk, minimum: int) -> int:
             if oracle_quality is not None:
-                stage = oracle_prefix(
-                    ep, packet, source, unit, trace, max(enc_free, transport.free), dec_free, dec_seconds, oracle_quality, min_stage
-                )
-            else:
-                stage = max(
-                    min_stage,
-                    select_prefix(boundaries, estimate, deadline - max(enc_free, forecast_free), 0.0, dec_seconds, RTT / 2),
-                )
-            boundaries = boundaries[:stage]
-            wire = packet.prefix(max_bytes=boundaries[-1])
+                return oracle_prefix(ep, packet, source, unit, trace, max(enc_free, transport.free),
+                                     dec_free, dec_seconds, oracle_quality, minimum)
+            deadline_window = deadline - max(enc_free, forecast_free)
+            return max(minimum, select_prefix(packet.prefix_boundaries, estimate, deadline_window, 0.0, dec_seconds, RTT / 2))
+
+        wire, boundaries, min_stage, reference_bytes = packet_for_delivery(ep, source, unit, qp, choose)
         delivery = transport.send(enc_free, boundaries)
         timely_stage = delivery.stage_by(deadline, dec_seconds) if dec_free + dec_seconds <= deadline else 0
-        received = max(min_stage, timely_stage) if ep.case.mode is not None else 1
+        received = max(min_stage, timely_stage)
         arrival = delivery.arrivals[received - 1]
         if arrival is None:
             raise ValueError("ordered lossless packet delivery required")
         dec_free = max(arrival, dec_free) + dec_seconds
-        if ep.case.mode is None:
-            frames = clone_frames(ep.decode_native(unit, wire), unit, source)
-        else:
-            frames = ep.decode_progressive(wire[:boundaries[received - 1]])
-            exact_tuple(committed_reference(ep.tx).tensors, committed_reference(ep.rx).tensors, "network reference state")
+        frames = decode_delivered(ep, source, unit, wire, received, boundaries)
         original = source.rgb[unit.start:unit.start + unit.valid]
         shown, score, lpips = display_score(quality.score(original, frames), dec_free, source, unit)
         rows.append({
@@ -167,7 +184,7 @@ def session_replay(ep, source, trace, timing, models, quality, oracle_quality=No
             "stage_sent": len(boundaries),
             "stage_decoded": received,
             "payload_bytes": len(wire),
-            "reference_bytes": boundaries[ep.case.reference - 1] if ep.case.mode and not unit.intra else boundaries[0],
+            "reference_bytes": reference_bytes,
             "wire_bytes": delivery.bytes_sent,
             "received_wire_bytes": delivery.bytes_received,
             "late_wire_bytes": delivery.bytes_sent - delivery.received_by(deadline),

@@ -59,6 +59,7 @@ def test_cli_reads_only_requested_frames_and_accounts_written_bytes(tmp_path, mo
     args = argparse.Namespace(output=tmp_path / "out", backend="ld", precision="fp16", benchmark=True)
     write_outputs(args, fps, [(Unit(0, 1, 1, True, False), b"unit", (4,), 1, 2)])
     ledger = json.loads((args.output / "units.json").read_text())["units"]
+    assert ledger[0]["file"].endswith(".pht")
     assert ledger[0]["bytes"] == len((args.output / ledger[0]["file"]).read_bytes()) == 4
     assert ledger[0]["encode_ms"] == 1 and ledger[0]["decode_ms"] == 2
 
@@ -118,3 +119,33 @@ def test_packaged_manifest_rejects_null_sealed_digest(tmp_path, monkeypatch):
     monkeypatch.setattr("pht_tok.config.files", lambda _: tmp_path)
     with pytest.raises(ValueError, match="ld.*SHA256"):
         load_manifest()
+
+
+def test_drec_identity_requires_the_exact_calibration(monkeypatch, tmp_path):
+    from dataclasses import replace
+    from hashlib import sha256
+
+    from pht_tok.config import CHECKPOINT_FILENAMES, resolve_checkpoint_bundle
+    from pht_tok.drec.packer import drec_model_identifier
+    from pht_tok.drec.spec import load_drec_spec
+
+    body = {"image": b"intra", "hts": b"video"}
+    entries = {}
+    for role, data in body.items():
+        name = CHECKPOINT_FILENAMES[role]
+        (tmp_path / name).write_bytes(data)
+        entries[role] = {"filename": name, "sha256": sha256(data).hexdigest()}
+    monkeypatch.setattr("pht_tok.config.load_manifest", lambda: {"sealed": True, "files": entries})
+    sample = load_drec_spec()
+    hashes = tuple(row["sha256"] for row in entries.values())
+    calibration = replace(sample, models={
+        digest: replace(model, checkpoint_sha256=digest)
+        for digest, model in zip(hashes, list(sample.models.values())[:2], strict=True)
+    })
+    _, base, expected_hashes = resolve_checkpoint_bundle(tmp_path, "hts", 0.15)
+    _, drec, verified = resolve_checkpoint_bundle(tmp_path, "hts", 0.15, precision="drec", drec_spec=calibration)
+    assert verified == expected_hashes == hashes
+    assert drec == drec_model_identifier(base, calibration.spec_sha256)
+    incomplete = replace(calibration, models={hashes[0]: calibration.models[hashes[0]]})
+    with pytest.raises(KeyError, match=hashes[1]):
+        resolve_checkpoint_bundle(tmp_path, "hts", 0.15, precision="drec", drec_spec=incomplete)

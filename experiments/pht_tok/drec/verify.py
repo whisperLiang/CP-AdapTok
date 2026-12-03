@@ -240,6 +240,14 @@ def fragment_decode(receiver: PHTTok, packet: Chunk, anchor: int):
     return result
 
 
+def assert_symbols(tx: PHTTok, repeat: PHTTok, rx: PHTTok, incremental: PHTTok) -> str:
+    z, y = encoded_symbols(tx)
+    for other_z, other_y in (encoded_symbols(repeat), decoded_symbols(rx), decoded_symbols(incremental)):
+        torch.testing.assert_close(z, other_z, atol=0, rtol=0)
+        torch.testing.assert_close(y, other_y, atol=0, rtol=0)
+    return tensor_digest([z, y])
+
+
 @torch.inference_mode()
 def verify_stream(weights: Path, backend: str, video: torch.Tensor, layers: int, qp: int) -> dict:
     tx, repeat, rx, incremental = (PHTTok(backend, weights, precision="drec", layers=layers) for _ in range(4))
@@ -262,16 +270,11 @@ def verify_stream(weights: Path, backend: str, video: torch.Tensor, layers: int,
         assert complete.frames is not None and fragmented.frames is not None
         torch.testing.assert_close(complete.frames, fragmented.frames, atol=0, rtol=0)
         reference = tx.tx_reference_digest()
-        if reference != repeat.tx_reference_digest() or reference != rx.rx_reference_digest() or (
-            reference != incremental.rx_reference_digest()
-        ):
+        if len({reference, repeat.tx_reference_digest(), rx.rx_reference_digest(),
+                incremental.rx_reference_digest()}) != 1:
             raise AssertionError(f"{backend} reference drift")
         if not unit.intra:
-            expected = encoded_symbols(tx)
-            for observed in (encoded_symbols(repeat), decoded_symbols(rx), decoded_symbols(incremental)):
-                for a, b in zip(expected, observed, strict=True):
-                    torch.testing.assert_close(a, b, atol=0, rtol=0)
-            symbols.update(bytes.fromhex(tensor_digest(list(expected))))
+            symbols.update(bytes.fromhex(assert_symbols(tx, repeat, rx, incremental)))
         streams.update(packet.data)
         references.update(reference.encode())
         units += 1

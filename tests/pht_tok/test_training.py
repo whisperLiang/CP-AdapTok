@@ -117,3 +117,30 @@ def test_seal_binds_both_video_checkpoints_to_drec(tmp_path, monkeypatch):
         assert info["bytes"] == path.stat().st_size
         assert spec.for_checkpoint(info["sha256"]).kind == expected
     assert set(calls) == {"intra", "pht_tok_ld", "pht_tok_hts", "official_ld", "official_hts"}
+
+
+def test_seeded_crop_workers_reproduce_batches():
+    from io import BytesIO
+
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    class Frames:
+        def verified_frame_bytes(self, split, video, index):
+            assert split == "train" and video == "fit"
+            image = np.arange(9 * 11 * 3, dtype=np.int64).reshape(9, 11, 3)
+            stream = BytesIO()
+            Image.fromarray(((image + index) % 256).astype(np.uint8)).save(stream, format="PNG")
+            return stream.getvalue()
+
+    sequences = [{"content_id": "fit", "files": tuple(range(20))}]
+    dataset = train.VideoCropDataset(sequences, 2, 5, 7, 12, reader=Frames())
+
+    def materialize(seed):
+        return torch.cat(list(train.batches(dataset, 2, 2, seed)))
+
+    first = materialize(2026)
+    assert first.shape == (12, 2, 3, 5, 7)
+    assert torch.equal(first, materialize(2026))
+    assert not torch.equal(first, materialize(2027))
