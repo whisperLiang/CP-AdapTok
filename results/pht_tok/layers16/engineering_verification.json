@@ -1,0 +1,53 @@
+{
+  "reads": {
+    "train": 0,
+    "validation": 174,
+    "test": 0
+  },
+  "checks": [
+    {
+      "backend": "ld",
+      "layers": 16,
+      "k_ref": 10,
+      "checked_units": 174,
+      "checked_frames": 174,
+      "fragmented_p_units": 171,
+      "random_budget_switch_p_units": 171,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "ld",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1262385,
+          "progressive_full_bytes": 1299849,
+          "overhead_pct": 2.9677158711486573
+        }
+      ]
+    },
+    {
+      "backend": "hts",
+      "layers": 16,
+      "k_ref": 8,
+      "checked_units": 26,
+      "checked_frames": 174,
+      "fragmented_p_units": 23,
+      "random_budget_switch_p_units": 23,
+      "reference_drift_events": 0,
+      "strict_prefix_pass": true,
+      "native_equivalence_pass": true,
+      "same_integer_overheads": [
+        {
+          "backend": "hts",
+          "layers": 16,
+          "qp": 32,
+          "native_bytes": 1046031,
+          "progressive_full_bytes": 1050401,
+          "overhead_pct": 0.4177696454502833
+        }
+      ]
+    }
+  ]
+}

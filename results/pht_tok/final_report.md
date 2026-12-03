@@ -13,25 +13,29 @@
 
 ## 二、1080p Validation 质量
 
-以下为 174 帧、QP 32、8 档完整码流，PSNR 为 pooled PSNR。BD-Rate 使用 QP 16、32、48、63 的共同质量区间。等 LPIPS 码率变化相对官方 Native DCVC-UF。
+以下为 174 帧 Validation 的完整码流。码率、PSNR、LPIPS 和 DISTS 取 QP 32，PSNR 由全体像素的均方误差计算。PSNR BD-Rate 使用 QP 16、32、48、63 的共同质量区间。等 LPIPS 码率变化将 QP 32 的 LPIPS 与官方 Native DCVC-UF 曲线匹配。
 
-| 后端 | Mbps | PSNR（dB） | LPIPS-Alex | DISTS | PSNR BD-Rate | 等 LPIPS 码率变化 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| LD | 1.715 | 30.17 | 0.2320 | 0.1549 | +7.45% | −54.64% |
-| HT-S | 1.403 | 27.84 | 0.2760 | 0.1761 | +4.73% | −62.50% |
+| 后端 | 档数 | Mbps | PSNR（dB） | LPIPS-Alex | DISTS | PSNR BD-Rate | 等 LPIPS 码率变化 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LD | 8 | 1.715 | 30.17 | 0.2320 | 0.1549 | +7.45% | −54.64% |
+| LD | 16 | 1.737 | 30.17 | 0.2320 | 0.1549 | +8.47% | −54.05% |
+| HT-S | 8 | 1.403 | 27.84 | 0.2760 | 0.1761 | +4.73% | −62.50% |
+| HT-S | 16 | 1.406 | 27.84 | 0.2760 | 0.1761 | +4.93% | −62.42% |
 
-相对归档 8 档，LD 的 PSNR 降低 0.13 dB，LPIPS 降低 0.0003。HT-S 的 PSNR 降低约 0.01 dB，LPIPS 降低 0.0041。PSNR BD-Rate 分别上升 1.33 和 0.59 个百分点。 [LD 账本](pht_tok_ld_L8.json) · [HT-S 账本](pht_tok_hts_L8.json) · [完整曲线](validation_curves.csv)
+相对归档 8 档，LD 的 PSNR 降低 0.13 dB，LPIPS 降低 0.0003。HT-S 的 PSNR 降低约 0.01 dB，LPIPS 降低 0.0041。PSNR BD-Rate 分别上升 1.33 和 0.59 个百分点。同一后端的 8 档和 16 档完整重建质量一致。QP 32 下，16 档比 8 档多用 1.29%（LD）和 0.21%（HT-S）的码率。 [8 档账本](validation_curves.csv) · [16 档账本](layers16/validation_curves.csv)
 
 ## 三、H100 实时性能
 
-UVG ShakeNDry 原生 1080p，QP 32，8 档，测量 129 帧并取首批预热后 96 帧。下表为编码、解码和串行吞吐及进程峰值 CUDA 分配量。
+UVG ShakeNDry 原生 1080p，QP 32。每种配置运行 3 次，每次取 129 帧中的 96 帧计入稳态统计。下表为编码、解码和串行吞吐及进程峰值 CUDA 分配量。
 
-| 后端 | 编码 FPS | 解码 FPS | 串行 FPS | 峰值分配（GB） | 3% 门槛 |
-| --- | ---: | ---: | ---: | ---: | --- |
-| LD | 232.91 | 129.30 | 83.14 | 5.98 | 通过 |
-| HT-S | 563.41 | 294.46 | 193.39 | 8.11 | 通过 |
+| 后端 | 档数 | 编码 FPS | 解码 FPS | 串行 FPS | 峰值分配（GB） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LD | 8 | 232.91 | 129.30 | 83.14 | 5.98 |
+| LD | 16 | 228.50 | 128.93 | 82.42 | 5.98 |
+| HT-S | 8 | 563.41 | 294.46 | 193.39 | 8.11 |
+| HT-S | 16 | 545.04 | 289.50 | 189.07 | 8.11 |
 
-HT-S 解码比归档值低 2.09%，串行吞吐低 1.37%，两项均在方案的 3% 限值内。 [吞吐门槛](runtime_acceptance.json)
+两个后端的 8 档均通过原方案的 3% 门槛。HT-S 解码比归档值低 2.09%，串行吞吐低 1.37%。方案将 16 档作为补充测量。 [吞吐门槛](runtime_acceptance.json) · [16 档吞吐](layers16/throughput.csv)
 
 用相同正式权重在同一张 H100 上交替运行原版和当前版。5 组均无 GPU 进程竞争，码流大小一致。串行吞吐的配对中位变化为 LD +0.09%、HT-S −0.52%，峰值显存均相同。 [配对测量](paired_runtime.json)
 
@@ -52,11 +56,11 @@ HT-S 解码比归档值低 2.09%，串行吞吐低 1.37%，两项均在方案的
 | HT-S | PHT-Tok Progressive | 625 | 15.37 | 0.2243 |
 | HT-S | PHT-Tok Oracle | 636 | 16.36 | 0.2202 |
 
-本次渐进策略的按时帧 LPIPS 低于 Full-only，但两个后端的按时帧数和缺帧惩罚 PSNR 也更低。 [网络汇总](dynamic_network.csv) · [逐单元账本](dynamic_evidence.json)
+8 档下，渐进策略的按时帧 LPIPS、按时帧数和缺帧惩罚 PSNR 在两个后端上均低于 Full-only。16 档下，LD 渐进交付与 Full-only 的按时帧数为 852 和 851，缺帧惩罚 PSNR 为 31.37 和 31.26 dB。HT-S 的对应按时帧数为 617 和 710，缺帧惩罚 PSNR 为 15.01 和 21.04 dB。 [8 档网络汇总](dynamic_network.csv) · [16 档网络汇总](layers16/dynamic_network.csv)
 
 ## 五、工程契约与独立部署
 
-归档和当前实现使用完全相同的测试权重。LD 和 HT-S 在两种档数上共比对 20 个访问单元和 152 个前缀重建，码流字节、前缀边界、重建张量和参考摘要全部一致。正式 FP16 权重的 8 档工程验收覆盖两个后端各 174 帧，半包拼接、随机预算、匹配 Native 整数和参考状态均通过。 [归档对照](phase_i_checks.json) · [Validation 工程账本](engineering_verification.json)
+归档和当前实现使用完全相同的测试权重。LD 和 HT-S 在两种档数上共比对 20 个访问单元和 152 个前缀重建，码流字节、前缀边界、重建张量和参考摘要全部一致。正式 FP16 权重的每个后端和档数组合各通过 174 帧工程验收，半包拼接、随机预算、匹配 Native 整数均通过，参考状态漂移次数为 0。 [归档对照](phase_i_checks.json) · [8 档工程账本](engineering_verification.json) · [16 档工程账本](layers16/engineering_verification.json)
 
 DREC 的 16 个 CUDA 算子用例与 CPU 整数计算一致。对 LD 和 HT-S 分别测试了独立收发端、重复编码、逐片段接收、I 帧恢复和内存重置。8 档和 16 档的访问单元、整数符号、重建和参考哈希均一致。修复前，新端点注册查找表会使已有 CUDA Graph 保持失效的地址。修复后，各设备拥有地址稳定的查找表。回归用例在旧扩展上复现故障，在新扩展上通过。 [8 档 DREC](drec_verification.json) · [16 档 DREC](layers16/drec_verification.json)
 
