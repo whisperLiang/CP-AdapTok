@@ -75,6 +75,6 @@ DREC 的 16 个 CUDA 算子用例与 CPU 整数计算一致。对 LD 和 HT-S �
 | 9. Wheel 内容 | 包含正式清单、定点规格、生产模块和固定 DCVC 运行时 |
 | 10. 依赖路径 | 独立部署的源码路径与科研导入均为 0 |
 | 11. 数据隔离 | 双后端训练、DREC 校准与 Validation 评测的 Test 像素读取为 0 |
-| 12. 实现回归 | CPU 117 项、PHT CUDA 24 项、独立 AdapTok CUDA 1 项通过，Ruff 和 mypy 通过 |
+| 12. 实现回归 | CPU 122 项、PHT CUDA 24 项、独立 AdapTok CUDA 1 项通过，Ruff 和 mypy 通过 |
 
-CPU 定向变异 9 项与 GPU 定向变异 10 项均有对应失败测试。 [CPU 定向变异](mutations_cpu.json) · [CUDA 定向变异](mutations_gpu.json)
+CPU 定向变异 9 项、GPU 定向变异 10 项和清单及摘要检查的 16 项变异均有对应失败测试。 [CPU 定向变异](mutations_cpu.json) · [CUDA 定向变异](mutations_gpu.json)

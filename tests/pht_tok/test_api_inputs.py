@@ -149,3 +149,32 @@ def test_drec_identity_requires_the_exact_calibration(monkeypatch, tmp_path):
     incomplete = replace(calibration, models={hashes[0]: calibration.models[hashes[0]]})
     with pytest.raises(KeyError, match=hashes[1]):
         resolve_checkpoint_bundle(tmp_path, "hts", 0.15, precision="drec", drec_spec=incomplete)
+
+
+def test_unsealed_manifest_still_requires_the_official_image_digest(tmp_path, monkeypatch):
+    from pht_tok.config import load_manifest
+
+    manifest = load_manifest()
+    manifest["sealed"] = False
+    for role in ("ld", "hts"):
+        manifest["files"][role]["sha256"] = None
+    file = tmp_path / "manifest.json"
+    file.write_text(json.dumps(manifest))
+    monkeypatch.setattr("pht_tok.config.files", lambda _: tmp_path)
+    verified = load_manifest()
+    assert verified["sealed"] is False and verified["files"]["ld"]["sha256"] is None
+    manifest["files"]["image"]["sha256"] = None
+    file.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="image.*SHA256"):
+        load_manifest()
+
+
+@pytest.mark.parametrize(("key", "invalid"), [("schema_version", 2), ("sealed", "true"), ("method", "different")])
+def test_manifest_rejects_invalid_header_fields(tmp_path, monkeypatch, key, invalid):
+    from pht_tok.config import load_manifest
+
+    manifest = load_manifest() | {key: invalid}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr("pht_tok.config.files", lambda _: tmp_path)
+    with pytest.raises(ValueError, match="invalid PHT-Tok weight manifest"):
+        load_manifest()
