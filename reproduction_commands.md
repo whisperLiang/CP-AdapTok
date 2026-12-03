@@ -48,6 +48,7 @@ export UVG="$PWD/data/uvg/ShakeNDry_1920x1080_120fps_420_8bit_YUV.yuv"
 
 python -m benchmarks evaluate --weights "$WEIGHTS" --base-weights checkpoints --output "$OUT" --engineering
 python -m benchmarks runtime --weights "$WEIGHTS" --base-weights checkpoints --uvg "$UVG" --output "$OUT"
+python -m benchmarks paired-runtime --weights "$WEIGHTS" --uvg "$UVG" --output "$OUT/paired_runtime.json"
 python -m benchmarks network --weights "$WEIGHTS" --base-weights checkpoints \
   --timings "$OUT/throughput.csv" --output "$OUT"
 python -m benchmarks drec-verify --weights "$WEIGHTS" --output "$OUT/drec_verification.json"

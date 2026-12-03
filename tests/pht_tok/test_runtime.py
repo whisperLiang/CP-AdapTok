@@ -13,3 +13,21 @@ def test_h100_gate_requires_all_three_rates_and_peak_memory():
     assert not checks["serial_fps"]["pass"]
     assert not checks["peak_gpu_bytes"]["pass"]
     assert not report["pass"]
+
+
+def test_paired_runtime_uses_median_ratios_and_preserves_wire_sizes():
+    import pytest
+
+    from experiments.pht_tok.runtime_pair import summarize_pairs
+
+    def measure(fps):
+        return {"encode_fps": fps, "decode_fps": fps, "serial_fps": fps, "peak_gpu_bytes": 20,
+                "wire_bytes": [10, 12]}
+
+    pairs = [{"archive": {"ld": measure(100)}, "current": {"ld": measure(fps)}} for fps in (98, 100, 50)]
+    report = summarize_pairs(pairs)
+    assert report["ld"]["serial_fps"]["median_ratio"] == 0.98
+    assert report["ld"]["peak_gpu_bytes"]["pass"]
+    pairs[0]["current"]["ld"]["wire_bytes"][1] = 13
+    with pytest.raises(ValueError, match="wire sizes"):
+        summarize_pairs(pairs)

@@ -8,6 +8,7 @@ SUITES = {
     "train": "experiments.pht_tok.train",
     "evaluate": "experiments.pht_tok.evaluate",
     "runtime": "experiments.pht_tok.profile",
+    "paired-runtime": "experiments.pht_tok.runtime_pair",
     "network": "experiments.pht_tok.network",
     "compare": "experiments.pht_tok.compare",
     "figures": "experiments.pht_tok.figures",
