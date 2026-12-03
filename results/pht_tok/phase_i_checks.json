@@ -1,0 +1,57 @@
+{
+  "archive_commit": "53a7a207705c54a4e087d1704cc12b58cb610b6f",
+  "archive_tag": "archive/pht-tok-ordered-final",
+  "precision": "fp16",
+  "input_shape": [
+    3,
+    80,
+    96
+  ],
+  "rtol": 0,
+  "atol": 0,
+  "cases": [
+    {
+      "backend": "ld",
+      "layers": 8,
+      "units": 5,
+      "prefix_reconstructions": 26,
+      "wire_bytes": 6030
+    },
+    {
+      "backend": "ld",
+      "layers": 16,
+      "units": 5,
+      "prefix_reconstructions": 50,
+      "wire_bytes": 6306
+    },
+    {
+      "backend": "hts",
+      "layers": 8,
+      "units": 5,
+      "prefix_reconstructions": 26,
+      "wire_bytes": 7561
+    },
+    {
+      "backend": "hts",
+      "layers": 16,
+      "units": 5,
+      "prefix_reconstructions": 50,
+      "wire_bytes": 7835
+    }
+  ],
+  "archive_comparison": {
+    "byte_streams": true,
+    "boundaries": true,
+    "reconstructions": true,
+    "reference_digests": true
+  },
+  "drec_operators": {
+    "ops": {
+      "device": "NVIDIA H100 PCIe",
+      "cases": 16,
+      "mismatches": 0,
+      "sha256": "8e138971ada35af574ad1cebb77f51ab2b70ed27ea9e90bda95230f1c7b379b1"
+    }
+  },
+  "cuda_test_count": 23
+}
