@@ -262,7 +262,7 @@ def forward_ordered_unit(
         net, backend, bsz, ch_y, h16, w16, layers, device
     )
 
-    # Official DCVC-UF straight-through quantization (allows inactive sub-bands to wake up smoothly in Stage 2)
+    # Official DCVC-UF straight-through quantization (allows inactive sub-bands to contribute during joint optimization)
     if backend == "ld":
         m0, m1 = native_masks
         y_res_0, y_q_0, y_hat_0, s_hat_0 = net.process_with_mask(y_scaled, scales, means_0, m0)

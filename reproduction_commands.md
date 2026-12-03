@@ -62,9 +62,12 @@ strace -f -e trace=file -o deployment.strace \
   --rgb /path/to/frames.npy --output deployment.json
 ~~~
 
-For the released AdapTok control, use the checkpoint directory containing its verified configuration and weights.
+For the combined AdapTok comparison, install the released tokenizer's imports in the PHT-Tok environment. Keep the same PyTorch and CUDA ABI used to build the native extensions. Set `ADAPTOK_DIR` to the checkpoint directory containing the verified configuration and weights.
 
 ~~~sh
+python -m pip install timm==1.0.15 transformers==4.50.0 huggingface-hub==0.30.2 \
+  safetensors==0.5.3 einops==0.8.2 easydict==1.14 decord==0.6.0 \
+  pandas==2.3.3 requests tensorboard pulp==3.3.2
 python -m benchmarks compare validation --checkpoint "$ADAPTOK_DIR" --output "$OUT/adaptok-validation"
 python -m benchmarks compare calibration --checkpoint "$ADAPTOK_DIR" --base-weights checkpoints \
   --weights "$WEIGHTS" --output "$OUT/adaptok-calibration"

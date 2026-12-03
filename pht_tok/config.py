@@ -71,19 +71,24 @@ def official_video_filename(backend: str) -> str:
     return f"cvpr2026_video_{backend}.pth.tar"
 
 
+def _validate_entry(entry: dict, role: str, filename: str, *, digest_required: bool) -> None:
+    if entry.get("filename") != filename:
+        raise ValueError(f"{role}: invalid checkpoint filename in manifest")
+    digest = entry.get("sha256")
+    if digest is None and not digest_required:
+        return
+    if not isinstance(digest, str) or re.fullmatch("[0-9a-f]{64}", digest) is None:
+        raise ValueError(f"{role}: manifest requires a SHA256 digest")
+
+
 def load_manifest() -> dict:
     manifest = json.loads(files("pht_tok").joinpath("manifest.json").read_bytes())
-    if manifest.get("schema_version") != 1 or manifest.get("method") != "PHT-Tok" or type(manifest.get("sealed")) is not bool:
+    header = manifest.get("schema_version"), manifest.get("method")
+    sealed = manifest.get("sealed")
+    if header != (1, "PHT-Tok") or type(sealed) is not bool:
         raise ValueError("invalid PHT-Tok weight manifest")
     for role, filename in CHECKPOINT_FILENAMES.items():
-        entry = manifest["files"].get(role, {})
-        if entry.get("filename") != filename:
-            raise ValueError(f"{role}: invalid checkpoint filename in manifest")
-        digest = entry.get("sha256")
-        if digest is None and role != "image" and not manifest["sealed"]:
-            continue
-        if not isinstance(digest, str) or re.fullmatch("[0-9a-f]{64}", digest) is None:
-            raise ValueError(f"{role}: manifest requires a SHA256 digest")
+        _validate_entry(manifest["files"].get(role, {}), role, filename, digest_required=sealed or role == "image")
     return manifest
 
 

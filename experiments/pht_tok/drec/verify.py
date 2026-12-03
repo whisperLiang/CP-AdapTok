@@ -226,7 +226,7 @@ def decoded_symbols(rx: PHTTok) -> tuple[torch.Tensor, torch.Tensor]:
     return z, flat_nhwc(rx.rx.session.residuals())
 
 
-def fragment_decode(receiver: PHTTok, packet: Chunk, anchor: int):
+def fragment_decode(receiver: PHTTok, packet: Chunk, anchor: int, reference: str):
     previous = 0
     for stage, end in enumerate(packet.prefix_boundaries, 1):
         incomplete = receiver.decode(packet.data[previous:end - 1], new_unit=stage == 1, offset=previous, render=False)
@@ -236,6 +236,8 @@ def fragment_decode(receiver: PHTTok, packet: Chunk, anchor: int):
                                  render=end == len(packet.data))
         if result.stage != stage or result.reference_committed != (stage >= anchor):
             raise AssertionError("unexpected DREC prefix transition")
+        if stage >= anchor and receiver.rx_reference_digest() != reference:
+            raise AssertionError("DREC refinement changed the committed reference")
         previous = end
     return result
 
@@ -256,20 +258,21 @@ def verify_stream(weights: Path, backend: str, video: torch.Tensor, layers: int,
     references = hashlib.sha256()
     interval = 2 * NATIVE_FRAMES[backend]
     schedule = NativeSchedule(NATIVE_FRAMES[backend], gop_frames=1 + interval, reset_interval=interval)
+    quantizers = (qp, min(63, qp + 16), max(0, qp - 16), 0, 63)
     units = 0
     for unit in schedule.units(len(video)):
         frames = video[unit.start:unit.start + unit.valid]
-        quantizer = (qp + 16 * units) % len(QP_RANGE)
+        quantizer = quantizers[units % len(quantizers)]
         packet = tx.encode(frames, qp=quantizer, intra=unit.intra, reset=unit.reset)
         duplicate = repeat.encode(frames, qp=quantizer, intra=unit.intra, reset=unit.reset)
         if packet.data != duplicate.data or packet.prefix_boundaries != duplicate.prefix_boundaries:
             raise AssertionError(f"{backend} sessions emitted different access units")
         anchor = 1 if unit.intra else tx.reference_layers
+        reference = tx.tx_reference_digest()
         complete = rx.decode(packet.data)
-        fragmented = fragment_decode(incremental, packet, anchor)
+        fragmented = fragment_decode(incremental, packet, anchor, reference)
         assert complete.frames is not None and fragmented.frames is not None
         torch.testing.assert_close(complete.frames, fragmented.frames, atol=0, rtol=0)
-        reference = tx.tx_reference_digest()
         if len({reference, repeat.tx_reference_digest(), rx.rx_reference_digest(),
                 incremental.rx_reference_digest()}) != 1:
             raise AssertionError(f"{backend} reference drift")
