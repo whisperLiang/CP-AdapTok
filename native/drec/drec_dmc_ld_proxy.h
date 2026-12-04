@@ -27,8 +27,11 @@ public:
 
     // PHT-Tok progressive interface
     void pht_prepare();
+    void pht_prepare_prior(int qp);
+    void pht_extract_context();
     void pht_analyze(const at::Tensor& x, int qp, int padding_b, int padding_r);
     void pht_prior(const at::Tensor& z, int qp);
+    void pht_prior_only(const at::Tensor& z, int qp);
     std::vector<at::Tensor> pht_masks() const;
     void pht_render(const at::Tensor& residuals, int qp, bool reset,
                     int stage = 8, int total_layers = 8);
@@ -38,6 +41,7 @@ private:
     void prepare_context(bool has_memory);
     void decode_prior(int qp);
     void restore_y_latents(const at::Tensor& residuals);
+    void restore_y_latents_cached(const at::Tensor& residuals);
     void reconstruct_y(const at::Tensor& residuals, int qp);
     void clear_cuda_graph();
     std::tuple<at::Tensor, at::Tensor> get_mask_2x(const at::Tensor& y);
@@ -80,10 +84,13 @@ private:
     cudaGraphExec_t m_gexec_pht_context[2]{ nullptr };
     cudaGraphExec_t m_gexec_pht_synthesis[g_qp_num]{ nullptr };
     cudaGraphExec_t m_gexec_pht_restore{ nullptr };
+    cudaGraphExec_t m_gexec_pht_restore_cached{ nullptr };
+    cudaGraphExec_t m_gexec_pht_decoder[g_qp_num]{ nullptr };
     cudaGraphExec_t m_gexec_pht_decoder_mod{ nullptr };
     cudaGraphExec_t m_gexec_pht_display{ nullptr };
     cudaGraphExec_t m_gexec_pht_refresh{ nullptr };
 
+    bool m_pht_mask0_exact{ false };
     at::Tensor m_mask_0, m_mask_1;
     at::Tensor m_cat_spatial_prior;
     at::Tensor m_x_hat;

@@ -4,26 +4,26 @@
       "metrics": {
         "encode_fps": {
           "reference": 232.12133205697342,
-          "measured": 232.91149116262295,
-          "ratio": 1.0034040779390996,
+          "measured": 359.9808993686157,
+          "ratio": 1.5508307494989715,
           "pass": true
         },
         "decode_fps": {
           "reference": 128.95306478121222,
-          "measured": 129.29511727754354,
-          "ratio": 1.0026525348343729,
+          "measured": 326.2897794228645,
+          "ratio": 2.5302987561905796,
           "pass": true
         },
         "serial_fps": {
           "reference": 82.89914054265786,
-          "measured": 83.1412731392324,
-          "ratio": 1.0029208094919868,
+          "measured": 171.15416974869626,
+          "ratio": 2.06460728818563,
           "pass": true
         },
         "peak_gpu_bytes": {
           "reference": 6879890944,
-          "measured": 5982387712,
-          "ratio": 0.8695468810035836,
+          "measured": 6004269056,
+          "ratio": 0.8727273593248399,
           "pass": true
         }
       },
@@ -33,26 +33,26 @@
       "metrics": {
         "encode_fps": {
           "reference": 563.3027527012705,
-          "measured": 563.4128607515719,
-          "ratio": 1.0001954686885044,
+          "measured": 552.4148566626026,
+          "ratio": 0.9806713246358979,
           "pass": true
         },
         "decode_fps": {
           "reference": 300.7618959397823,
-          "measured": 294.46106654521384,
-          "ratio": 0.9790504399672025,
+          "measured": 399.9568788673334,
+          "ratio": 1.3298123341642043,
           "pass": true
         },
         "serial_fps": {
           "reference": 196.073296317568,
-          "measured": 193.38873300995297,
-          "ratio": 0.9863083685640343,
+          "measured": 231.9914731486432,
+          "ratio": 1.183187499295675,
           "pass": true
         },
         "peak_gpu_bytes": {
           "reference": 10165809664,
-          "measured": 8105094144,
-          "ratio": 0.7972895826195158,
+          "measured": 8165236736,
+          "ratio": 0.8032057461114392,
           "pass": true
         }
       },

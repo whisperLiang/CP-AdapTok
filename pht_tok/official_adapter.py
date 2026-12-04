@@ -78,14 +78,32 @@ class NativeBackend:
     def commit_reference(self, reference: Reference) -> None:
         self.reference = reference
 
-    def _prepare(self, qp: int) -> None:
+    def _load_reference(self, qp: int) -> None:
         if not 0 <= qp <= 63:
             raise ValueError("QP must be in the official 0–63 range")
         if self.reference is None:
             raise RuntimeError("no committed I-frame or P-prefix reference")
         self.reference.require_intact()
         self.proxy.pht_load_reference(self.reference.tensors, self.reference.intra)
+
+    def _prepare(self, qp: int) -> None:
+        self._load_reference(qp)
         self.proxy.pht_prepare()
+
+    def prepare_prior(self, qp: int) -> None:
+        self._load_reference(qp)
+        self.proxy.pht_prepare_prior(qp)
+
+    def decode_prior_only(self, hyper: Tensor, qp: int) -> tuple[Tensor, Tensor]:
+        expected = self.proxy.pht_symbols(False)[0]
+        if hyper.shape != expected.shape or hyper.dtype != expected.dtype:
+            raise ValueError("hyperprior must match the official tensor layout and integer type")
+        self.proxy.pht_prior_only(hyper, qp)
+        _, _, indexes, keep = self.proxy.pht_symbols(False)
+        return indexes, keep
+
+    def extract_context(self) -> None:
+        self.proxy.pht_extract_context()
 
     def encode_chunk(self, frames: Tensor, qp: int) -> NativeSymbols:
         if not frames.is_cuda or frames.dtype != torch.float16:
@@ -149,10 +167,9 @@ class HTSBackend(NativeBackend):
     def render(self, header: ChunkHeader, stage: int, residuals: Tensor, *, display: bool) -> list[Tensor]:
         partitions = header.mode.layers // GROUPS
         groups = (stage + partitions - 1) // partitions
-        for group in range(groups):
-            self.apply_group(residuals, group)
-        return self.reconstruct(groups, header.qp, reset=header.reset_memory, display=display,
-                                stage=stage, total_layers=header.mode.layers)
+        return list(self.proxy.pht_render_incremental(
+            residuals, groups, header.qp, display, header.reset_memory, stage, header.mode.layers
+        ))
 
 
 class LDBackend(NativeBackend):

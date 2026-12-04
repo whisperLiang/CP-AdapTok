@@ -20,6 +20,7 @@ from pht_tok.official_adapter import (
     require_centered_frames,
 )
 from pht_tok.official_adapter import assemble as assemble
+from pht_tok.streaming import should_reconstruct
 
 
 class MissingReference(ValueError):
@@ -52,11 +53,33 @@ class Layout:
         pos_i32 = [np.flatnonzero(flat_nhwc(mask).cpu().numpy()).astype(np.int32) for mask in masks]
         self.plan: Any = PartitionPlan(pos_i32, channels, self.size)
         self._spatial_masks: dict[tuple[int, int], Tensor] = {}
+        self._layer_orders: dict[int, tuple[Tensor, Tensor]] = {}
         pin = self.device.type == "cuda"
-        self.packed_pin = torch.empty(self.size, dtype=torch.int16, pin_memory=pin)
-        self.keep_pin = torch.empty(self.size, dtype=torch.bool, pin_memory=pin)
-        self.indexes_pin = torch.empty(self.size, dtype=torch.uint8, pin_memory=pin)
-        self.dense_pin = torch.zeros(self.size, dtype=torch.float16, pin_memory=pin)
+        self.copy_stream = torch.cuda.Stream(device=self.device, priority=-1) if pin else None
+        self.ev_prior = torch.cuda.Event() if pin else None
+        z_template = adapter.proxy.pht_symbols(False)[0]
+        _, z_ch, z_h, z_w = z_template.shape
+        self.z_channels = z_ch
+        self.z_pin = torch.empty((1, z_h, z_w, z_ch), dtype=torch.int8, pin_memory=pin)
+        self.z_pin_flat_np = self.z_pin.view(-1).numpy()
+        self.z_pin_nchw = self.z_pin.permute(0, 3, 1, 2)
+        self.compact_idx_pin = torch.empty(self.size, dtype=torch.uint8, pin_memory=pin)
+        self.compact_sym_pin = torch.empty(self.size, dtype=torch.int8, pin_memory=pin)
+        self.compact_packed_pin = torch.empty(self.size, dtype=torch.int16, pin_memory=pin)
+        self.offsets_pin = torch.empty(17, dtype=torch.int64, pin_memory=pin)
+        self.compact_sym_gpu = torch.empty(self.size, dtype=torch.int8, device=self.device)
+        self.dense_gpu = torch.zeros(self.size, dtype=torch.float16, device=self.device)
+
+    def layer_order(self, layers: int) -> tuple[Tensor, Tensor]:
+        cached = self._layer_orders.get(layers)
+        if cached is not None:
+            return cached
+        order_np, bounds_np = self.plan.flat_order(layers)
+        order_gpu = torch.from_numpy(order_np).to(device=self.device, dtype=torch.int64)
+        bounds_gpu = torch.from_numpy(bounds_np).to(device=self.device, dtype=torch.int64)
+        cached = (order_gpu, bounds_gpu)
+        self._layer_orders[layers] = cached
+        return cached
 
     def spatial_mask(self, layers: int, k_ref: int) -> Tensor:
         key = (layers, k_ref)
@@ -145,17 +168,42 @@ class PHTEncoder(Peer):
 
     def _mask_payloads(self, analysis: NativeSymbols, header: ChunkHeader, layout: Layout,
                        commit: bool) -> tuple[bytes, ...]:
+        layers = header.mode.layers
+        order_gpu, bounds_gpu = layout.layer_order(layers)
+        if layout.ev_prior is not None and layout.copy_stream is not None:
+            layout.ev_prior.record()
+            if commit:
+                residuals = analysis.residuals
+                if header.k_ref < layers:
+                    residuals = residuals * layout.spatial_mask(layers, header.k_ref)
+                self.adapter.render(header, header.k_ref, residuals, display=False)
+            with torch.cuda.stream(layout.copy_stream):
+                layout.copy_stream.wait_event(layout.ev_prior)
+                layout.z_pin.copy_(analysis.hyper.permute(0, 2, 3, 1), non_blocking=True)
+                active_ord = torch.nonzero(analysis.keep[order_gpu], as_tuple=False).squeeze(1)
+                n_active = int(active_ord.numel())
+                offsets_gpu = torch.searchsorted(active_ord, bounds_gpu)
+                layout.offsets_pin[:layers + 1].copy_(offsets_gpu, non_blocking=True)
+                if n_active:
+                    compact_pos = order_gpu[active_ord]
+                    layout.compact_packed_pin[:n_active].copy_(analysis.packed[compact_pos], non_blocking=True)
+            layout.copy_stream.synchronize()
+            return self.entropy.bank.encode_compacted(
+                layout.z_pin_flat_np, header.qp * layout.z_channels, layout.z_channels,
+                layout.compact_packed_pin[:n_active].numpy(),
+                layout.offsets_pin[:layers + 1].numpy(), layers,
+            )
         hyper = flat_nhwc(analysis.hyper).cpu().numpy()
-        layout.packed_pin.copy_(analysis.packed, non_blocking=False)
-        layout.keep_pin.copy_(analysis.keep, non_blocking=False)
+        packed = analysis.packed.cpu().numpy()
+        keep = analysis.keep.cpu().numpy()
         if commit:
             residuals = analysis.residuals
-            if header.k_ref < header.mode.layers:
-                residuals = residuals * layout.spatial_mask(header.mode.layers, header.k_ref)
+            if header.k_ref < layers:
+                residuals = residuals * layout.spatial_mask(layers, header.k_ref)
             self.adapter.render(header, header.k_ref, residuals, display=False)
         return self.entropy.bank.encode_masked(
-            hyper, header.qp * analysis.hyper.shape[1], analysis.hyper.shape[1],
-            layout.packed_pin.numpy(), layout.keep_pin.numpy(), layout.plan, header.mode.layers,
+            hyper, header.qp * layout.z_channels, layout.z_channels,
+            packed, keep, layout.plan, layers,
         )
 
 class ProgressiveDecodeSession:
@@ -222,28 +270,61 @@ class ProgressiveDecodeSession:
 
     def _decode_hyper(self, payload: bytes) -> None:
         header, peer = self.header, self.peer
-        template = peer.adapter.proxy.pht_symbols(False)[0]
-        hyper = peer.entropy.decode_z(payload, header.qp, tuple(template.shape), template.device)
-        indexes, keep = peer.adapter.start_decoding(hyper, header.qp)
         layout = peer.layout
         assert layout is not None
-        layout.indexes_pin.copy_(indexes, non_blocking=False)
-        layout.keep_pin.copy_(keep, non_blocking=False)
-        self._indexes = layout.indexes_pin.numpy()
-        self._keep = layout.keep_pin.numpy()
-        layout.dense_pin.zero_()
-        self._dense_u16 = layout.dense_pin.view(torch.uint16).numpy()
-        self._dense = layout.zeros()
+        layers = header.mode.layers
+        # Overlap Window 1: GPU feature_adaptor + temporal_prior while CPU decodes z.
+        peer.adapter.prepare_prior(header.qp)
+        peer.entropy.bank.decode_z_into(
+            payload, layout.z_pin_flat_np, header.qp * layout.z_channels, layout.z_channels
+        )
+        indexes, keep = peer.adapter.decode_prior_only(layout.z_pin_nchw, header.qp)
+        layout.dense_gpu.zero_()
+        self._dense = layout.dense_gpu
+        order_gpu, bounds_gpu = layout.layer_order(layers)
+        if layout.ev_prior is not None and layout.copy_stream is not None:
+            layout.ev_prior.record()
+            # Overlap Window 2: GPU feature_extractor (m_ctx) while copy_stream compacts
+            # active symbols and CPU decodes y layers.
+            peer.adapter.extract_context()
+            with torch.cuda.stream(layout.copy_stream):
+                layout.copy_stream.wait_event(layout.ev_prior)
+                active_ord = torch.nonzero(keep[order_gpu], as_tuple=False).squeeze(1)
+                n_active = int(active_ord.numel())
+                self._compact_pos = order_gpu[active_ord]
+                offsets_gpu = torch.searchsorted(active_ord, bounds_gpu)
+                layout.offsets_pin[:layers + 1].copy_(offsets_gpu, non_blocking=True)
+                if n_active:
+                    layout.compact_idx_pin[:n_active].copy_(indexes[self._compact_pos], non_blocking=True)
+            layout.copy_stream.synchronize()
+        else:
+            peer.adapter.extract_context()
+            active_ord = torch.nonzero(keep[order_gpu], as_tuple=False).squeeze(1)
+            n_active = int(active_ord.numel())
+            self._compact_pos = order_gpu[active_ord]
+            layout.offsets_pin[:layers + 1].copy_(torch.searchsorted(active_ord, bounds_gpu))
+            if n_active:
+                layout.compact_idx_pin[:n_active].copy_(indexes[self._compact_pos])
+        self._n_active = n_active
+        self._layer_offsets = layout.offsets_pin[:layers + 1].numpy()
+        self._compact_idx = layout.compact_idx_pin[:n_active].numpy()
+        self._compact_sym_np = layout.compact_sym_pin[:n_active].numpy()
 
     def _decode_mask_batch(self, batch: list[bytes]) -> None:
         peer, header = self.peer, self.header
         layout = peer.layout
         assert layout is not None
         start = self.stage
-        peer.entropy.bank.decode_masked_batch(
-            batch, start, self._indexes, self._keep, self._dense_u16, layout.plan, header.mode.layers,
+        layers = header.mode.layers
+        peer.entropy.bank.decode_compacted_batch(
+            batch, start, self._compact_idx, self._layer_offsets, self._compact_sym_np, layers,
         )
-        self._dense.copy_(layout.dense_pin, non_blocking=False)
+        s_off = int(self._layer_offsets[start])
+        e_off = int(self._layer_offsets[start + len(batch)])
+        if e_off > s_off:
+            sym_gpu = layout.compact_sym_gpu[s_off:e_off]
+            sym_gpu.copy_(layout.compact_sym_pin[s_off:e_off], non_blocking=True)
+            self._dense.index_put_((self._compact_pos[s_off:e_off],), sym_gpu.to(torch.float16))
         self.entropy_decodes += len(batch)
         self.stage += len(batch)
         self._cache = None
@@ -279,6 +360,18 @@ class ProgressiveDecodeSession:
             self.display_reconstructions += 1
             self._cache = [frame[..., :h.height, :h.width].clone() for frame in frames[:h.valid_frames]]
         return self._cache
+
+    @torch.inference_mode()
+    def reconstruct_if_due(self, now: float, playback_deadline: float, render_delay: float, *,
+                           safety_margin: float = 0.0) -> list[Tensor] | None:
+        """Lazily reconstruct only when the full chunk has arrived or the playout deadline is due."""
+        self._active()
+        if not self.stage:
+            return None
+        if should_reconstruct(now, playback_deadline, render_delay, self.stage,
+                              self.header.mode.layers, safety_margin=safety_margin):
+            return self.reconstruct()
+        return None
 
     def residuals(self) -> Tensor:
         assert self.peer.layout is not None

@@ -31,6 +31,16 @@ def select_prefix(prefix_sizes: tuple[int, ...], estimated_goodput: float, playb
     return prefix if prefix >= minimum else 0
 
 
+def should_reconstruct(now: float, playback_deadline: float, render_delay: float,
+                       stage: int, total_layers: int, *, safety_margin: float = 0.0) -> bool:
+    """Return True when the receiver has the full unit or must render now to meet the deadline."""
+    if stage <= 0:
+        return False
+    if stage >= total_layers:
+        return True
+    return now + render_delay + safety_margin >= playback_deadline
+
+
 @dataclass(frozen=True, slots=True)
 class Observation:
     at: float

@@ -125,6 +125,8 @@ void DrecDMCHTSProxy::analyze_latents(int qp)
 
 void DrecDMCHTSProxy::pht_analyze(const at::Tensor& x, int qp, int padding_b, int padding_r)
 {
+    m_pht_exact_groups = 0;
+    m_pht_cached_means_group = -1;
     m_enc_unshuffle_out = pad_and_unshuffle_8_cuda(x, padding_b, padding_r, m_enc_unshuffle_out);
     run([&](int level) { analyze_latents(level); }, m_gexec_enc_0, qp);
 }
@@ -154,14 +156,41 @@ void DrecDMCHTSProxy::pht_prepare()
     }, m_gexec_pht_context, m_memory_has_value);
 }
 
+void DrecDMCHTSProxy::pht_prepare_prior(int qp)
+{
+    run([&](int q, bool memory_has_value) {
+        apply_feature_adaptor(memory_has_value);
+        m_temporal_input = drec_multiply_broadcast_i16_cuda(
+            m_memory, m_q_feature_i16[q], m_b_memory + m_b_q_feature - m_b_temporal_input, m_temporal_input);
+        m_temporal_params = run_temporal_prior(m_temporal_input);
+    }, m_gexec_dec_0, qp, m_memory_has_value);
+}
+
+void DrecDMCHTSProxy::pht_extract_context()
+{
+    run([&]() { m_ctx = run_feature_extractor(m_memory); }, m_gexec_dec_2);
+}
+
 void DrecDMCHTSProxy::pht_prior(const at::Tensor& hyper, int qp)
 {
+    m_pht_exact_groups = 0;
+    m_pht_cached_means_group = -1;
     m_z_height = static_cast<int>(m_z_hat_io.size(2));
     m_z_width = static_cast<int>(m_z_hat_io.size(3));
-    m_z_hat_io.copy_(hyper);
+    m_z_hat_io.copy_(hyper, true);
     m_temporal_input = drec_multiply_broadcast_i16_cuda(
         m_memory, m_q_feature_i16[qp], m_b_memory + m_b_q_feature - m_b_temporal_input, m_temporal_input);
     m_temporal_params = run_temporal_prior(m_temporal_input);
+    run([&]() { decode_prior(); }, m_gexec_dec_1);
+}
+
+void DrecDMCHTSProxy::pht_prior_only(const at::Tensor& hyper, int /*qp*/)
+{
+    m_pht_exact_groups = 0;
+    m_pht_cached_means_group = -1;
+    m_z_height = static_cast<int>(m_z_hat_io.size(2));
+    m_z_width = static_cast<int>(m_z_hat_io.size(3));
+    m_z_hat_io.copy_(hyper, true);
     run([&]() { decode_prior(); }, m_gexec_dec_1);
 }
 
@@ -170,7 +199,7 @@ std::vector<at::Tensor> DrecDMCHTSProxy::pht_masks() const
     return { m_mask_0, m_mask_1, m_mask_2, m_mask_3 };
 }
 
-void DrecDMCHTSProxy::pht_group(const at::Tensor& y, int group)
+void DrecDMCHTSProxy::pht_group_apply(const at::Tensor& y, int group, bool use_cached_means, bool save_means)
 {
     const auto [q_dec, scales, means] = chunk_tensors_3(m_common_params);
     if (group == 0) {
@@ -184,22 +213,58 @@ void DrecDMCHTSProxy::pht_group(const at::Tensor& y, int group)
             DrecEpilogue::Bias, at::nullopt, 0, at::nullopt, 0, at::nullopt, 0, m_reduced_params);
         return;
     }
+    const at::Tensor& active_means = use_cached_means ? m_pht_means_cache : m_means;
+    if (!use_cached_means) {
+        if (group == 1) {
+            m_means = run_spatial_prior(m_y_spatial_prior_adaptor_1.forward(m_cat_spatial_prior_adaptor));
+        } else if (group == 2) {
+            m_means = run_spatial_prior(m_y_spatial_prior_adaptor_2.forward(m_cat_spatial_prior_adaptor));
+        } else {
+            m_means = run_spatial_prior(m_y_spatial_prior_adaptor_3.forward(m_cat_spatial_prior_adaptor));
+        }
+        if (save_means) {
+            if (!m_pht_means_cache.defined()) m_pht_means_cache = at::empty_like(m_means);
+            m_pht_means_cache.copy_(m_means);
+            m_pht_cached_means_group = group;
+        }
+    }
     if (group == 1) {
-        m_means = run_spatial_prior(m_y_spatial_prior_adaptor_1.forward(m_cat_spatial_prior_adaptor));
         m_y_hat = drec_restore_y_cuda(
-            y, m_means, m_mask_1, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_pre,
+            y, active_means, m_mask_1, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_pre,
             true, false, at::nullopt, 0, m_y_hat);
     } else if (group == 2) {
-        m_means = run_spatial_prior(m_y_spatial_prior_adaptor_2.forward(m_cat_spatial_prior_adaptor));
         m_y_hat = drec_restore_y_cuda(
-            y, m_means, m_mask_2, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_pre,
+            y, active_means, m_mask_2, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_pre,
             true, false, at::nullopt, 0, m_y_hat);
     } else {
-        m_means = run_spatial_prior(m_y_spatial_prior_adaptor_3.forward(m_cat_spatial_prior_adaptor));
         m_y_hat = drec_restore_y_cuda(
-            y, m_means, m_mask_3, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_final,
+            y, active_means, m_mask_3, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_final,
             true, true, q_dec, m_b_q_dec_common, m_y_hat);
     }
+}
+
+void DrecDMCHTSProxy::pht_group(const at::Tensor& y, int group)
+{
+    pht_group_apply(y, group, false, false);
+}
+
+std::vector<at::Tensor> DrecDMCHTSProxy::pht_decode_and_finish(int qp, bool display, bool reset, int slot)
+{
+    if (m_has_prefix_mod) {
+        ensure_prefix_masks_common({ m_mask_0, m_mask_1, m_mask_2, m_mask_3 }, g_ch_y, g_ch_d);
+        if (slot < 15) {
+            drec_prefix_mod_add_bias_i16_cuda(m_y_hat, m_pht_unreceived_16[slot], m_pht_prefix_bias_i16[qp][slot]);
+        }
+        m_pht_q_dec_active_i16.copy_(m_pht_prefix_scale_i16[qp][slot], true);
+        run([&]() { m_feature_p = run_decoder(m_y_hat, m_pht_q_dec_active_i16); }, m_gexec_pht_decoder_mod);
+    } else {
+        run([&](int q) { m_feature_p = run_decoder(m_y_hat, m_q_decoder_i16[q]); }, m_gexec_pht_decoder, qp);
+    }
+    if (reset) {
+        run([&]() { m_feature_i = run_recon_head_reset(m_feature_p); }, m_gexec_pht_reset);
+    }
+    if (display) return pht_display();
+    return {};
 }
 
 std::vector<at::Tensor> DrecDMCHTSProxy::pht_render(int groups, int qp, bool display, bool reset,
@@ -216,22 +281,41 @@ std::vector<at::Tensor> DrecDMCHTSProxy::pht_render(int groups, int qp, bool dis
             pht_group(m_y_q_r, group);
         }
     }
-    if (m_has_prefix_mod) {
-        ensure_prefix_masks_common({ m_mask_0, m_mask_1, m_mask_2, m_mask_3 }, g_ch_y, g_ch_d);
-        if (slot < 15) {
-            drec_prefix_mod_add_bias_i16_cuda(m_y_hat, m_pht_unreceived_16[slot], m_pht_prefix_bias_i16[qp][slot]);
-        }
-        m_pht_q_dec_active_i16.copy_(m_pht_prefix_scale_i16[qp][slot], true);
-        run([&]() { m_feature_p = run_decoder(m_y_hat, m_pht_q_dec_active_i16); }, m_gexec_pht_decoder_mod);
-    } else {
-        run([&](int q) { m_feature_p = run_decoder(m_y_hat, m_q_decoder_i16[q]); }, m_gexec_pht_decoder, qp);
-    }
+    auto out = pht_decode_and_finish(qp, display, reset, slot);
     if (accumulated.defined()) m_y_hat.copy_(accumulated);
-    if (reset) {
-        run([&]() { m_feature_i = run_recon_head_reset(m_feature_p); }, m_gexec_pht_reset);
+    return out;
+}
+
+std::vector<at::Tensor> DrecDMCHTSProxy::pht_render_incremental(const at::Tensor& y, int /*groups*/, int qp,
+                                                                bool display, bool reset,
+                                                                int stage, int total_layers)
+{
+    const int slot = m_has_prefix_mod ? std::clamp((stage * 16) / total_layers - 1, 0, 15) : 15;
+    const int full_groups = (stage * 4) / total_layers;
+    if (full_groups > m_pht_exact_groups) {
+        if (m_pht_exact_groups > 0 && m_pht_y_hat_exact.defined()) {
+            m_y_hat.copy_(m_pht_y_hat_exact);
+        }
+        for (int g = m_pht_exact_groups; g < full_groups; ++g) {
+            const bool use_cache = (g == m_pht_cached_means_group);
+            pht_group_apply(y, g, use_cache, false);
+            if (use_cache) m_pht_cached_means_group = -1;
+        }
+        m_pht_exact_groups = full_groups;
+        if (full_groups < 4) {
+            if (!m_pht_y_hat_exact.defined()) m_pht_y_hat_exact = at::empty_like(m_y_hat);
+            m_pht_y_hat_exact.copy_(m_y_hat);
+        }
+    } else if (m_pht_exact_groups > 0 && m_pht_exact_groups < 4) {
+        m_y_hat.copy_(m_pht_y_hat_exact);
     }
-    if (display) return pht_display();
-    return {};
+    for (int g = m_pht_exact_groups; g < 4; ++g) {
+        const bool is_frontier = (g == m_pht_exact_groups && g > 0);
+        const bool use_cache = is_frontier && (m_pht_cached_means_group == g);
+        const bool save_cache = is_frontier && !use_cache;
+        pht_group_apply(y, g, use_cache, save_cache);
+    }
+    return pht_decode_and_finish(qp, display, reset, slot);
 }
 
 std::vector<at::Tensor> DrecDMCHTSProxy::pht_display()
@@ -401,6 +485,10 @@ void DrecDMCHTSProxy::pre_allocate_tensors(const at::Tensor& frame)
     m_H8 = H8;
     m_W8 = W8;
     m_prefix_masks_ready = false;
+    m_pht_exact_groups = 0;
+    m_pht_cached_means_group = -1;
+    m_pht_y_hat_exact = at::Tensor();
+    m_pht_means_cache = at::Tensor();
     clear_cuda_graph();
     g_tensor_pool.clear(0, 0);
     g_tensor_pool.clear(H8, W8);

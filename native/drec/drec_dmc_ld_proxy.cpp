@@ -73,6 +73,7 @@ void DrecDMCLDProxy::add_ref_feature_from_frame(const at::Tensor& frame, bool ap
 
 void DrecDMCLDProxy::pht_analyze(const at::Tensor& x, int qp, int padding_b, int padding_r)
 {
+    m_pht_mask0_exact = false;
     m_enc_unshuffle_out = pad_and_unshuffle_8_cuda(x, padding_b, padding_r, m_enc_unshuffle_out);
     auto lambda_enc_0 = [&](int q) {
         drec_int16_to_fp16_cuda(m_ctx, m_b_ctx, m_ctx_fp16);
@@ -140,6 +141,17 @@ void DrecDMCLDProxy::restore_y_latents(const at::Tensor& residuals)
         true, true, q_dec, m_b_q_dec_common, m_y_hat);
 }
 
+void DrecDMCLDProxy::restore_y_latents_cached(const at::Tensor& residuals)
+{
+    const auto [q_dec, scales, means] = chunk_tensors_3(m_common_params);
+    m_y_hat = drec_restore_y_cuda(
+        residuals, means, m_mask_0, m_b_means_common, m_b_yhat_pre, m_b_yhat_pre,
+        false, false, at::nullopt, 0, m_y_hat);
+    m_y_hat = drec_restore_y_cuda(
+        residuals, m_means, m_mask_1, m_b_means_spatial, m_b_yhat_pre, m_b_yhat_final,
+        true, true, q_dec, m_b_q_dec_common, m_y_hat);
+}
+
 void DrecDMCLDProxy::reconstruct_y(const at::Tensor& residuals, int qp)
 {
     restore_y_latents(residuals);
@@ -158,12 +170,31 @@ void DrecDMCLDProxy::pht_prepare()
     run([&](bool has_memory) { prepare_context(has_memory); }, m_gexec_pht_context, m_memory_has_value);
 }
 
+void DrecDMCLDProxy::pht_prepare_prior(int /*qp*/)
+{
+    run([&](bool memory_has_value) {
+        apply_feature_adaptor(memory_has_value);
+        m_temporal_params = run_temporal_prior(m_memory);
+    }, m_gexec_dec_0, m_memory_has_value);
+}
+
+void DrecDMCLDProxy::pht_extract_context()
+{
+    run([&]() { m_ctx = run_feature_extractor(m_memory); }, m_gexec_dec_2);
+}
+
 void DrecDMCLDProxy::pht_prior(const at::Tensor& z, int qp)
 {
+    m_pht_mask0_exact = false;
     m_z_height = static_cast<int>(m_z_hat_io.size(2));
     m_z_width = static_cast<int>(m_z_hat_io.size(3));
-    m_z_hat_io.copy_(z);
+    m_z_hat_io.copy_(z, true);
     run([&](int q) { decode_prior(q); }, m_gexec_dec_1, qp);
+}
+
+void DrecDMCLDProxy::pht_prior_only(const at::Tensor& z, int qp)
+{
+    pht_prior(z, qp);
 }
 
 std::vector<at::Tensor> DrecDMCLDProxy::pht_masks() const
@@ -174,18 +205,29 @@ std::vector<at::Tensor> DrecDMCLDProxy::pht_masks() const
 void DrecDMCLDProxy::pht_render(const at::Tensor& residuals, int qp, bool reset,
                                 int stage, int total_layers)
 {
-    m_y_q_r.copy_(residuals);
+    if (residuals.data_ptr() != m_y_q_r.data_ptr()) {
+        m_y_q_r.copy_(residuals);
+    }
     if (m_has_prefix_mod) {
         ensure_prefix_masks_common({ m_mask_0, m_mask_1 }, g_ch_y, g_ch_d);
         const int slot = std::clamp((stage * 16) / total_layers - 1, 0, 15);
-        run([&]() { restore_y_latents(m_y_q_r); }, m_gexec_pht_restore);
+        if (m_pht_mask0_exact) {
+            run([&]() { restore_y_latents_cached(m_y_q_r); }, m_gexec_pht_restore_cached);
+        } else {
+            run([&]() { restore_y_latents(m_y_q_r); }, m_gexec_pht_restore);
+            if (stage * 2 >= total_layers) m_pht_mask0_exact = true;
+        }
         if (slot < 15) {
             drec_prefix_mod_add_bias_i16_cuda(m_y_hat, m_pht_unreceived_16[slot], m_pht_prefix_bias_i16[qp][slot]);
         }
         m_pht_q_dec_active_i16.copy_(m_pht_prefix_scale_i16[qp][slot], true);
         run([&]() { m_feature_p = run_decoder(m_y_hat, m_pht_q_dec_active_i16); }, m_gexec_pht_decoder_mod);
+    } else if (m_pht_mask0_exact) {
+        run([&]() { restore_y_latents_cached(m_y_q_r); }, m_gexec_pht_restore_cached);
+        run([&](int q) { m_feature_p = run_decoder(m_y_hat, m_q_decoder_i16[q]); }, m_gexec_pht_decoder, qp);
     } else {
         run([&](int q) { reconstruct_y(m_y_q_r, q); }, m_gexec_pht_synthesis, qp);
+        if (stage * 2 >= total_layers) m_pht_mask0_exact = true;
     }
     if (reset) {
         run([&]() { m_feature_i = run_recon_head_reset(m_feature_p); }, m_gexec_pht_refresh);
@@ -277,6 +319,7 @@ void DrecDMCLDProxy::set_drec_param(const std::map<std::string, at::Tensor>& sta
                                     float /*skip_threshold*/)
 {
     destroy_cuda_graph_exec(m_gexec_pht_restore);
+    destroy_cuda_graph_exec(m_gexec_pht_restore_cached);
     destroy_cuda_graph_exec(m_gexec_pht_decoder_mod);
     load_common_drec_params(state_dict, drec_tensors, drec_ints);
 
@@ -308,6 +351,7 @@ void DrecDMCLDProxy::clear_cuda_graph()
     for (int i = 0; i < g_qp_num; ++i) {
         destroy_cuda_graph_exec(m_gexec_enc_0[i]);
         destroy_cuda_graph_exec(m_gexec_pht_synthesis[i]);
+        destroy_cuda_graph_exec(m_gexec_pht_decoder[i]);
         destroy_cuda_graph_exec(m_gexec_dec_1[i]);
         for (int j = 0; j < 2; ++j) {
             destroy_cuda_graph_exec(m_gexec_enc_1[i][j]);
@@ -320,6 +364,7 @@ void DrecDMCLDProxy::clear_cuda_graph()
     }
     destroy_cuda_graph_exec(m_gexec_dec_2);
     destroy_cuda_graph_exec(m_gexec_pht_restore);
+    destroy_cuda_graph_exec(m_gexec_pht_restore_cached);
     destroy_cuda_graph_exec(m_gexec_pht_decoder_mod);
     destroy_cuda_graph_exec(m_gexec_pht_display);
     destroy_cuda_graph_exec(m_gexec_pht_refresh);
@@ -349,6 +394,7 @@ void DrecDMCLDProxy::pre_allocate_tensors(const at::Tensor& frame)
     m_H8 = H8;
     m_W8 = W8;
     m_prefix_masks_ready = false;
+    m_pht_mask0_exact = false;
     clear_cuda_graph();
     g_tensor_pool.clear(0, 0);
     g_tensor_pool.clear(H8, W8);

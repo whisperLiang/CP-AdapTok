@@ -1,4 +1,4 @@
-from pht_tok.streaming import Observation, RateTrace, Transport, goodput_at, select_prefix
+from pht_tok.streaming import Observation, RateTrace, Transport, goodput_at, select_prefix, should_reconstruct
 
 
 def test_prefix_fits_exactly_with_codec_and_transport_cost():
@@ -28,3 +28,10 @@ def test_trace_rejects_missing_or_nonphysical_measurements():
     for measurement in illegal:
         with pytest.raises(ValueError):
             RateTrace(measurement)
+
+
+def test_deadline_aware_lazy_reconstruction_trigger():
+    assert not should_reconstruct(0.10, 0.50, 0.02, stage=0, total_layers=8)
+    assert not should_reconstruct(0.10, 0.50, 0.02, stage=4, total_layers=8, safety_margin=0.01)
+    assert should_reconstruct(0.47, 0.50, 0.02, stage=4, total_layers=8, safety_margin=0.01)
+    assert should_reconstruct(0.10, 0.50, 0.02, stage=8, total_layers=8, safety_margin=0.01)

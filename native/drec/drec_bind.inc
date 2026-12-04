@@ -31,8 +31,11 @@
         .def("audit_reference", &DrecDMCLDProxy::audit_reference)
         .def("audit_context", &DrecDMCLDProxy::audit_context)
         .def("pht_prepare", &DrecDMCLDProxy::pht_prepare)
+        .def("pht_prepare_prior", &DrecDMCLDProxy::pht_prepare_prior)
+        .def("pht_extract_context", &DrecDMCLDProxy::pht_extract_context)
         .def("pht_analyze", &DrecDMCLDProxy::pht_analyze)
         .def("pht_prior", &DrecDMCLDProxy::pht_prior)
+        .def("pht_prior_only", &DrecDMCLDProxy::pht_prior_only)
         .def("pht_symbols", &DrecDMCLDProxy::pht_symbols)
         .def("pht_conditions", &DrecDMCLDProxy::pht_conditions)
         .def("pht_masks", &DrecDMCLDProxy::pht_masks)
@@ -52,13 +55,19 @@
         .def("audit_context", &DrecDMCHTSProxy::audit_context)
         .def("pht_analyze", &DrecDMCHTSProxy::pht_analyze)
         .def("pht_prepare", &DrecDMCHTSProxy::pht_prepare)
+        .def("pht_prepare_prior", &DrecDMCHTSProxy::pht_prepare_prior)
+        .def("pht_extract_context", &DrecDMCHTSProxy::pht_extract_context)
         .def("pht_prior", &DrecDMCHTSProxy::pht_prior)
+        .def("pht_prior_only", &DrecDMCHTSProxy::pht_prior_only)
         .def("pht_symbols", &DrecDMCHTSProxy::pht_symbols)
         .def("pht_conditions", &DrecDMCHTSProxy::pht_conditions)
         .def("pht_masks", &DrecDMCHTSProxy::pht_masks)
         .def("pht_group", &DrecDMCHTSProxy::pht_group)
         .def("pht_render", &DrecDMCHTSProxy::pht_render,
              py::arg("groups"), py::arg("qp"), py::arg("display"), py::arg("reset"),
+             py::arg("stage") = 4, py::arg("total_layers") = 4)
+        .def("pht_render_incremental", &DrecDMCHTSProxy::pht_render_incremental,
+             py::arg("y"), py::arg("groups"), py::arg("qp"), py::arg("display"), py::arg("reset"),
              py::arg("stage") = 4, py::arg("total_layers") = 4)
         .def("pht_display", &DrecDMCHTSProxy::pht_display)
         .def("pht_load_reference", &DrecDMCHTSProxy::pht_load_reference);

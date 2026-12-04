@@ -31,16 +31,24 @@ public:
     // PHT-Tok progressive interface
     void pht_analyze(const at::Tensor& x, int qp, int padding_b, int padding_r);
     void pht_prepare();
+    void pht_prepare_prior(int qp);
+    void pht_extract_context();
     void pht_prior(const at::Tensor& hyper, int qp);
+    void pht_prior_only(const at::Tensor& hyper, int qp);
     std::vector<at::Tensor> pht_masks() const;
     void pht_group(const at::Tensor& y, int group);
     std::vector<at::Tensor> pht_render(int groups, int qp, bool display, bool reset,
                                        int stage = 4, int total_layers = 4);
+    std::vector<at::Tensor> pht_render_incremental(const at::Tensor& y, int groups, int qp,
+                                                   bool display, bool reset,
+                                                   int stage = 4, int total_layers = 4);
     std::vector<at::Tensor> pht_display();
 
 private:
     void analyze_latents(int qp);
     void decode_prior();
+    void pht_group_apply(const at::Tensor& y, int group, bool use_cached_means, bool save_means);
+    std::vector<at::Tensor> pht_decode_and_finish(int qp, bool display, bool reset, int slot);
     void clear_cuda_graph();
     std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor> get_mask_4x(const at::Tensor& y);
     void pre_allocate_tensors(const at::Tensor& frame);
@@ -92,5 +100,9 @@ private:
     at::Tensor m_mask_0, m_mask_1, m_mask_2, m_mask_3;
     at::Tensor m_cat_spatial_prior_adaptor, m_reduced_params;
     at::Tensor m_temporal_input;
+    int m_pht_exact_groups{ 0 };
+    int m_pht_cached_means_group{ -1 };
+    at::Tensor m_pht_y_hat_exact;
+    at::Tensor m_pht_means_cache;
     std::vector<at::Tensor> m_x_hat;
 };
